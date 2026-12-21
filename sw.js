@@ -1,16 +1,16 @@
-const CACHE_NAME = 'weather-closet-v24';
+const CACHE_NAME = 'weather-closet-v25';
 const ASSETS = [
   './',
   './index.html',
-  './css/font.css',
-  './css/styles.css',
-  './js/outfit-engine.js',
-  './js/astronomy.js',
-  './js/weather-providers.js',
-  './js/weather-scene.js',
-  './js/garment-illustrations.js',
-  './js/cloud-sync.js',
-  './js/app.js',
+  './css/font.css?v=25',
+  './css/styles.css?v=25',
+  './js/outfit-engine.js?v=25',
+  './js/astronomy.js?v=25',
+  './js/weather-providers.js?v=25',
+  './js/weather-scene.js?v=25',
+  './js/garment-illustrations.js?v=25',
+  './js/cloud-sync.js?v=25',
+  './js/app.js?v=25',
   './manifest.json',
   './icon.svg'
 ];
@@ -37,10 +37,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
         return res;
       })
       .catch(() => caches.match(event.request))

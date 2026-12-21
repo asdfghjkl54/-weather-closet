@@ -1767,6 +1767,7 @@
       b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     });
     $('avoidYesterdayChk').checked = wardrobe.settings?.avoidYesterday !== false;
+    syncCommuteHourInputs();
     const sens = Number(wardrobe.settings?.tempSensitivity ?? 0) || 0;
     if ($('tempSensitivityRange')) $('tempSensitivityRange').value = String(sens);
     if ($('tempSensitivityLabel')) $('tempSensitivityLabel').textContent = formatSensitivityLabel(sens);
@@ -2606,9 +2607,11 @@
 
     $('toggleCommuteEditBtn')?.addEventListener('click', () => {
       const ed = $('commuteHoursEditor');
+      const btn = $('toggleCommuteEditBtn');
       if (!ed) return;
-      syncCommuteHourInputs();
+      populateCommuteHourSelects();
       ed.hidden = !ed.hidden;
+      if (btn) btn.textContent = ed.hidden ? '⏱ 시간 설정' : '닫기';
     });
 
     $('saveCommuteHoursBtn')?.addEventListener('click', () => {
@@ -2623,6 +2626,7 @@
       };
       activeTimelineSlotId = null;
       if ($('commuteHoursEditor')) $('commuteHoursEditor').hidden = true;
+      if ($('toggleCommuteEditBtn')) $('toggleCommuteEditBtn').textContent = '⏱ 시간 설정';
       saveWardrobe();
       renderAll();
       showToast(`출퇴근 시간을 ${String(m).padStart(2, '0')}시 · ${String(n).padStart(2, '0')}시 · ${String(e).padStart(2, '0')}시로 저장했습니다.`);
