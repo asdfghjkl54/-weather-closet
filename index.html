@@ -573,7 +573,7 @@
           </div>
           <input id="itemName" class="field-input" style="width:100%;" type="text" required placeholder="예: 네이비 울코트" />
         </div>
-        <div class="form-grid-2">
+        <div class="form-grid-3">
           <div class="form-group">
             <label for="itemCategory">카테고리</label>
             <select id="itemCategory" class="field-select" style="width:100%;">
@@ -585,9 +585,9 @@
             </select>
           </div>
           <div class="form-group">
-            <label for="itemSilhouette">그림 실루엣 (선택)</label>
+            <label for="itemSilhouette">그림 실루엣</label>
             <select id="itemSilhouette" class="field-select" style="width:100%;">
-              <option value="">이름으로 자동 감지</option>
+              <option value="">자동 감지</option>
               <option value="long-padding">롱패딩</option>
               <option value="short-padding">숏패딩</option>
               <option value="coat">코트</option>
@@ -613,6 +613,17 @@
               <option value="scarf">머플러/스카프</option>
               <option value="cap">볼캡/모자</option>
               <option value="bag">가방</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="itemPattern">패턴 · 디테일</label>
+            <select id="itemPattern" class="field-select" style="width:100%;">
+              <option value="solid">무지 (솔리드)</option>
+              <option value="stripe">스트라이프</option>
+              <option value="check">체크</option>
+              <option value="graphic">그래픽 · 로고</option>
+              <option value="painting">페인팅 · 워싱</option>
+              <option value="texture">짜임 · 텍스처</option>
             </select>
           </div>
         </div>

@@ -21,6 +21,7 @@ const VALID_COLORS = [
   "black", "white", "cream", "gray", "charcoal", "beige", "navy",
   "brown", "khaki", "denim", "blue", "olive", "burgundy", "green", "pink"
 ];
+const VALID_PATTERNS = ["solid", "stripe", "check", "graphic", "painting", "texture"];
 const VALID_SILHOUETTES = [
   "long-padding", "short-padding", "coat", "trench", "windbreaker", "blazer", "cardigan",
   "turtleneck", "knit", "sweatshirt", "shirt", "short-shirt", "long-sleeve", "tshirt",
@@ -35,7 +36,8 @@ const SYSTEM_PROMPT = `당신은 한국 패션·옷장 정리 전문가입니다
   "name": "자연스러운 한국어 옷 이름 (예: 네이비 울 싱글 코트, 화이트 옥스포드 셔츠)",
   "category": "outer | top | bottom | shoes | acc 중 정확히 1개",
   "silhouette": "${VALID_SILHOUETTES.join(" | ")} 중 정확히 1개",
-  "color": "${VALID_COLORS.join(" | ")} 중 가장 가까운 1개",
+  "color": "${VALID_COLORS.join(" | ")} 중 가장 면적이 넓은 바탕색 1개",
+  "pattern": "solid(무지) | stripe(스트라이프) | check(체크) | graphic(그래픽·로고·프린팅) | painting(페인팅·워싱·타이다이) | texture(케이블·코듀로이·짜임) 중 1개",
   "style": "출근 | 캐주얼 | 포멀 | 운동 | 만능 중 정확히 1개",
   "minTemp": -20에서 35 사이 정수 (한국 체감온도 기준 적정 최저 기온 °C),
   "maxTemp": 0에서 40 사이 정수 (한국 체감온도 기준 적정 최고 기온 °C, minTemp보다 크거나 같음),
@@ -118,6 +120,7 @@ function sanitizeResult(raw: Record<string, unknown>, imageUrl?: string) {
   const category = VALID_CATEGORIES.includes(String(raw.category)) ? String(raw.category) : "top";
   const silhouette = VALID_SILHOUETTES.includes(String(raw.silhouette)) ? String(raw.silhouette) : "";
   const color = VALID_COLORS.includes(String(raw.color)) ? String(raw.color) : "black";
+  const pattern = VALID_PATTERNS.includes(String(raw.pattern)) ? String(raw.pattern) : "solid";
   const style = VALID_STYLES.includes(String(raw.style)) ? String(raw.style) : "만능";
   const rawMin = Math.round(Number(raw.minTemp ?? 5));
   const rawMax = Math.round(Number(raw.maxTemp ?? 20));
@@ -129,6 +132,7 @@ function sanitizeResult(raw: Record<string, unknown>, imageUrl?: string) {
     category,
     silhouette,
     color,
+    pattern,
     style,
     minTemp,
     maxTemp,

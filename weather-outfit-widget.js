@@ -485,6 +485,26 @@ function scoreColorHarmony(items) {
   return score;
 }
 
+function detectPattern(item) {
+  if (!item) return "solid";
+  if (item.pattern) return item.pattern;
+  const low = String(item.name || "").toLowerCase();
+  if (/(페인팅|페인트|스플래터|타이다이|워싱|디스트로이드)/.test(low)) return "painting";
+  if (/(프린팅|프린트|그래픽|로고|레터링)/.test(low)) return "graphic";
+  if (/(체크|타탄|글렌|깅엄|아가일)/.test(low)) return "check";
+  if (/(스트라이프|줄무늬|단가라)/.test(low)) return "stripe";
+  if (/(케이블|코듀로이|골지|트위드|헤링본)/.test(low)) return "texture";
+  return "solid";
+}
+
+function scorePatternHarmony(items) {
+  const stmt = items.filter((it) => it && ["outer", "top", "bottom"].includes(it.category) && ["stripe", "check", "graphic", "painting"].includes(detectPattern(it)));
+  if (stmt.length === 0) return 6;
+  if (stmt.length === 1) return 10;
+  if (stmt.length === 2) return -20;
+  return -35;
+}
+
 function recommendOutfits(wardrobe, weather, modeOverride) {
   const settings = wardrobe.settings || {};
   const targetStyle = getTargetStyle(modeOverride || settings.mode || "auto");
@@ -539,7 +559,7 @@ function recommendOutfits(wardrobe, weather, modeOverride) {
           const sig = [o.item?.id || "", t.item?.id || "", b.item?.id || "", s.item?.id || ""].join("|");
           if (blockedSigs.has(sig)) continue;
           const favBonus = favoriteSigs.has(sig) ? 28 : 0;
-          const total = o.score + t.score + b.score + s.score + scoreColorHarmony(list) + favBonus;
+          const total = o.score + t.score + b.score + s.score + scoreColorHarmony(list) + scorePatternHarmony(list) + favBonus;
           combos.push({
             signature: sig,
             outer: o.item,

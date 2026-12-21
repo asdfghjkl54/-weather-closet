@@ -391,12 +391,94 @@
     }
   }
 
+  function buildPatternOverlay(type, p, item) {
+    const engine = global.WeatherClosetEngine;
+    const pat = engine && engine.detectPattern ? engine.detectPattern(item) : (item?.pattern || 'solid');
+    if (!pat || pat === 'solid') return '';
+    // Skip shoes & small accessories for torso-centric patterns except painting/texture
+    const isBottom = ['slacks', 'denim', 'chino', 'shorts'].includes(type);
+    const isShoesOrAcc = ['derby', 'loafer', 'boots', 'sneakers', 'scarf', 'cap', 'bag'].includes(type);
+    if (isShoesOrAcc && pat !== 'painting') return '';
+
+    const lineCol = p.isDark ? 'rgba(255,255,255,0.34)' : 'rgba(15,23,42,0.28)';
+    const accentA = p.isDark ? '#f8fafc' : '#1f4e79';
+    const accentB = p.isDark ? '#f59e0b' : '#c2410c';
+
+    // Clipping bounds tailored for torso vs pants/shorts
+    const yTop = isBottom ? 27 : 34;
+    const yBot = type === 'shorts' ? 80 : isBottom ? 98 : 88;
+    const xL = 37;
+    const xR = 83;
+
+    if (pat === 'stripe') {
+      const lines = [];
+      if (isBottom) {
+        for (const x of [42, 48, 54, 66, 72, 78]) {
+          lines.push(`<line x1="${x}" y1="${yTop}" x2="${x}" y2="${yBot}" stroke="${lineCol}" stroke-width="1.6"/>`);
+        }
+      } else {
+        for (let y = yTop + 4; y <= yBot; y += 9) {
+          lines.push(`<line x1="${xL}" y1="${y}" x2="${xR}" y2="${y}" stroke="${lineCol}" stroke-width="1.9"/>`);
+        }
+      }
+      return `<g opacity="0.88">${lines.join('')}</g>`;
+    }
+
+    if (pat === 'check') {
+      const lines = [];
+      for (let x = xL + 4; x <= xR - 4; x += 11) {
+        lines.push(`<line x1="${x}" y1="${yTop}" x2="${x}" y2="${yBot}" stroke="${lineCol}" stroke-width="1.5"/>`);
+      }
+      for (let y = yTop + 5; y <= yBot - 3; y += 11) {
+        lines.push(`<line x1="${xL}" y1="${y}" x2="${xR}" y2="${y}" stroke="${lineCol}" stroke-width="1.5"/>`);
+      }
+      return `<g opacity="0.85">${lines.join('')}</g>`;
+    }
+
+    if (pat === 'graphic') {
+      if (isBottom) {
+        return `<g opacity="0.72">
+          <rect x="41" y="42" width="11" height="11" rx="2" fill="none" stroke="${accentA}" stroke-width="1.6"/>
+          <line x1="43" y1="47.5" x2="50" y2="47.5" stroke="${accentA}" stroke-width="1.4"/>
+        </g>`;
+      }
+      return `<g opacity="0.78">
+        <rect x="46" y="41" width="28" height="20" rx="3" fill="${p.isDark ? 'rgba(255,255,255,0.14)' : 'rgba(31,78,121,0.12)'}" stroke="${accentA}" stroke-width="1.5"/>
+        <circle cx="55" cy="50" r="3.4" fill="${accentA}"/>
+        <line x1="62" y1="48" x2="70" y2="48" stroke="${accentA}" stroke-width="1.7" stroke-linecap="round"/>
+        <line x1="62" y1="53" x2="68" y2="53" stroke="${accentA}" stroke-width="1.5" stroke-linecap="round"/>
+      </g>`;
+    }
+
+    if (pat === 'painting') {
+      return `<g opacity="0.82">
+        <path d="M42 ${yTop + 14} Q54 ${yTop + 8} 64 ${yTop + 17} T80 ${yTop + 15}" fill="none" stroke="${accentA}" stroke-width="2.4" stroke-linecap="round" opacity="0.65"/>
+        <path d="M44 ${yTop + 30} Q58 ${yTop + 37} 75 ${yTop + 26}" fill="none" stroke="${accentB}" stroke-width="2.1" stroke-linecap="round" opacity="0.75"/>
+        <circle cx="48" cy="${yTop + 22}" r="2.2" fill="${accentB}" opacity="0.85"/>
+        <circle cx="71" cy="${yTop + 19}" r="1.8" fill="${accentA}" opacity="0.85"/>
+        <circle cx="62" cy="${yTop + 39}" r="2.3" fill="${accentA}" opacity="0.7"/>
+        <circle cx="51" cy="${yTop + 44}" r="1.6" fill="${accentB}" opacity="0.75"/>
+      </g>`;
+    }
+
+    if (pat === 'texture') {
+      const marks = [];
+      for (let x = xL + 6; x <= xR - 6; x += 10) {
+        marks.push(`<line x1="${x}" y1="${yTop + 2}" x2="${x}" y2="${yBot - 2}" stroke="${lineCol}" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+      }
+      return `<g opacity="0.75">${marks.join('')}</g>`;
+    }
+
+    return '';
+  }
+
   function renderGarmentSvg(item, className = 'garment-svg') {
     const type = detectSilhouette(item);
     const hex = getGarmentHex(item);
     const p = getPalette(hex);
     const body = buildBodyMarkup(type, p, item);
-    return `<svg class="${className}" viewBox="0 0 120 120" role="img" aria-label="${escapeAttr(item?.name || '의류 일러스트')}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+    const overlay = buildPatternOverlay(type, p, item);
+    return `<svg class="${className}" viewBox="0 0 120 120" role="img" aria-label="${escapeAttr(item?.name || '의류 일러스트')}" xmlns="http://www.w3.org/2000/svg">${body}${overlay}</svg>`;
   }
 
   function getItemVisualSrc(item) {

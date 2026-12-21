@@ -106,6 +106,7 @@
   let pendingPhotoUrl = null;
   let offeredPhotoCandidate = null; // { src, isDataUrl }
   let userManuallyPickedColor = false;
+  let userManuallyPickedPattern = false;
   let lastFocusedEl = null;
   let cloudSyncTimer = null;
 
@@ -910,6 +911,8 @@
         const item = combo[s.key];
         const catMeta = Engine.CATEGORY_META[item.category] || { label: s.label };
         const colorMeta = Engine.COLOR_META[item.color] || { label: item.color, hex: '#475569' };
+        const patKey = Engine.detectPattern ? Engine.detectPattern(item) : 'solid';
+        const patSuffix = patKey !== 'solid' && Engine.PATTERN_META?.[patKey] ? ` · ${Engine.PATTERN_META[patKey].label}` : '';
         const hasPhoto = !!Visuals.getItemVisualSrc(item);
         const visualMarkup = Visuals.renderItemVisualHtml(item);
 
@@ -922,7 +925,7 @@
             </div>
             <div class="lookbook-caption">
               <div class="lookbook-name">${escapeHtml(item.name)}</div>
-              <div class="lookbook-meta">${colorMeta.label} · ${item.minTemp}~${item.maxTemp}°C · ${item.rainOk ? '비 가능' : '맑음 권장'}</div>
+              <div class="lookbook-meta">${colorMeta.label}${patSuffix} · ${item.minTemp}~${item.maxTemp}°C</div>
             </div>
           </article>
         `;
@@ -962,6 +965,8 @@
       .map((item) => {
         const cat = Engine.CATEGORY_META[item.category] || { label: item.category };
         const col = Engine.COLOR_META[item.color] || { label: item.color, hex: '#475569' };
+        const patKey = Engine.detectPattern ? Engine.detectPattern(item) : 'solid';
+        const patLabel = patKey !== 'solid' && Engine.PATTERN_META?.[patKey] ? ` · ${Engine.PATTERN_META[patKey].label}` : '';
         const hasPhoto = !!Visuals.getItemVisualSrc(item);
         const visualMarkup = Visuals.renderItemVisualHtml(item);
 
@@ -970,7 +975,7 @@
             <div class="closet-card-top">
               <div class="garment-swatch ${hasPhoto ? 'has-photo' : ''}" title="${col.label}">${visualMarkup}</div>
               <div style="min-width:0; flex:1;">
-                <div class="garment-cat">${cat.label} · ${col.label} · ${item.style}</div>
+                <div class="garment-cat">${cat.label} · ${col.label}${patLabel} · ${item.style}</div>
                 <div class="garment-name" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.name)}</div>
                 <div class="garment-meta">적정 ${item.minTemp}~${item.maxTemp}°C · ${item.rainOk ? '비 가능' : '맑음 전용'}</div>
               </div>
@@ -1595,12 +1600,14 @@
     pendingPhotoDataUrl = item?.photo || null;
     pendingPhotoUrl = item?.photoUrl || null;
     userManuallyPickedColor = !!item;
+    userManuallyPickedPattern = !!item;
     clearPhotoOffer();
     $('editItemId').value = item ? item.id : '';
     $('modalTitle').textContent = item ? '옷 정보 수정' : '새 옷 추가';
     $('itemName').value = item ? item.name : '';
     $('itemCategory').value = item ? item.category : 'outer';
     $('itemSilhouette').value = item?.silhouette || '';
+    if ($('itemPattern')) $('itemPattern').value = item ? (Engine.detectPattern ? Engine.detectPattern(item) : (item.pattern || 'solid')) : 'solid';
     $('itemStyle').value = item ? item.style : '출근';
     $('itemMinTemp').value = item ? item.minTemp : 5;
     $('itemMaxTemp').value = item ? item.maxTemp : 18;
@@ -1649,6 +1656,7 @@
         name: $('itemName').value.trim() || '새 옷',
         category: $('itemCategory').value,
         silhouette: $('itemSilhouette').value || undefined,
+        pattern: $('itemPattern')?.value || 'solid',
         color: $('itemColor').value || 'black'
       };
       const detected = Visuals.detectSilhouette(draftItem);
@@ -1735,6 +1743,7 @@
       category,
       silhouette: Visuals ? Visuals.detectSilhouette(draft) : '',
       color,
+      pattern: Engine.detectPattern ? Engine.detectPattern({ name: t }) : 'solid',
       style,
       minTemp,
       maxTemp,
@@ -1749,6 +1758,9 @@
     $('itemName').value = item.name || '';
     $('itemCategory').value = item.category || 'top';
     $('itemSilhouette').value = item.silhouette || '';
+    if ($('itemPattern')) {
+      $('itemPattern').value = item.pattern || (Engine.detectPattern ? Engine.detectPattern(item) : 'solid');
+    }
     $('itemStyle').value = item.style || '만능';
     $('itemMinTemp').value = item.minTemp ?? 5;
     $('itemMaxTemp').value = item.maxTemp ?? 20;
@@ -2490,16 +2502,24 @@
       }
     });
 
-    // Live SVG preview & auto color keyword detection when editing name
+    // Live SVG preview & auto color/pattern keyword detection when editing name
     $('itemName').addEventListener('input', () => {
+      const val = $('itemName').value;
       if (!userManuallyPickedColor) {
-        const autoCol = detectColorFromText($('itemName').value);
+        const autoCol = detectColorFromText(val);
         if (autoCol) selectModalColor(autoCol);
+      }
+      if (!userManuallyPickedPattern && $('itemPattern') && Engine.detectPattern) {
+        $('itemPattern').value = Engine.detectPattern({ name: val });
       }
       updatePhotoPreview();
     });
     $('itemCategory').addEventListener('change', updatePhotoPreview);
     $('itemSilhouette').addEventListener('change', updatePhotoPreview);
+    $('itemPattern')?.addEventListener('change', () => {
+      userManuallyPickedPattern = true;
+      updatePhotoPreview();
+    });
 
     // Quick AI fill directly from typed garment name
     $('aiFillFromNameBtn')?.addEventListener('click', () => {
@@ -2648,6 +2668,7 @@
       const minT = Number($('itemMinTemp').value);
       const maxT = Number($('itemMaxTemp').value);
       const silhouetteVal = $('itemSilhouette').value;
+      const patternVal = $('itemPattern')?.value || 'solid';
 
       const newItem = {
         id,
@@ -2657,6 +2678,7 @@
         maxTemp: Math.max(minT, maxT),
         rainOk: $('itemRainOk').checked,
         color: $('itemColor').value || 'black',
+        pattern: patternVal,
         style: $('itemStyle').value,
         available: $('itemAvailable').checked
       };

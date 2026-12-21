@@ -227,6 +227,27 @@
 
   const STYLE_OPTIONS = ['출근', '캐주얼', '포멀', '운동', '만능'];
 
+  const PATTERN_META = {
+    solid: { label: '무지', isStatement: false },
+    texture: { label: '짜임·텍스처', isStatement: false },
+    stripe: { label: '스트라이프', isStatement: true },
+    check: { label: '체크', isStatement: true },
+    graphic: { label: '그래픽·로고', isStatement: true },
+    painting: { label: '페인팅·워싱', isStatement: true }
+  };
+
+  function detectPattern(item) {
+    if (!item) return 'solid';
+    if (item.pattern && PATTERN_META[item.pattern]) return item.pattern;
+    const low = String(item.name || '').toLowerCase();
+    if (/(페인팅|페인트|스플래터|타이다이|워싱|디스트로이드|브러시)/.test(low)) return 'painting';
+    if (/(프린팅|프린트|그래픽|로고|레터링|타이포|나염)/.test(low)) return 'graphic';
+    if (/(체크|타탄|글렌|하운드투스|깅엄|아가일)/.test(low)) return 'check';
+    if (/(스트라이프|줄무늬|단가라)/.test(low)) return 'stripe';
+    if (/(케이블|코듀로이|골지|트위드|부클|헤링본|와플|퀼팅)/.test(low)) return 'texture';
+    return 'solid';
+  }
+
   const DEFAULT_WARDROBE = {
     version: 1,
     updatedAt: new Date().toISOString(),
@@ -505,6 +526,16 @@
     return score;
   }
 
+  function scorePatternHarmony(items) {
+    const core = items.filter((it) => it && ['outer', 'top', 'bottom'].includes(it.category));
+    if (core.length <= 1) return 0;
+    const statements = core.filter((it) => PATTERN_META[detectPattern(it)]?.isStatement);
+    if (statements.length === 0) return 6;
+    if (statements.length === 1) return 10; // Clean 1-point pattern styling with solid anchors
+    if (statements.length === 2) return -20; // Prevent pattern-on-pattern clash
+    return -35;
+  }
+
   function buildReason(combo, weather, targetStyle, isRainy, needsOuter, diurnalRange, meta) {
     const parts = [];
     const baseFeels = Math.round(weather.feelsLike ?? weather.temp);
@@ -524,6 +555,11 @@
     const uniqueColors = [...new Set(colors)];
     if (uniqueColors.length >= 2) {
       parts.push(`${uniqueColors.slice(0, 2).join('·')} 배색`);
+    }
+    const stmtItems = [combo.outer, combo.top, combo.bottom].filter((it) => it && PATTERN_META[detectPattern(it)]?.isStatement);
+    if (stmtItems.length === 1) {
+      const pLbl = PATTERN_META[detectPattern(stmtItems[0])]?.label;
+      if (pLbl) parts.push(`${pLbl} 포인트`);
     }
     if (!needsOuter && !combo.outer) {
       parts.push('아우터 없이 가볍게');
@@ -601,7 +637,7 @@
             const sig = buildComboSignature({ outer: o.item, top: t.item, bottom: b.item, shoes: s.item });
             if (blockedSigs.has(sig)) continue;
             const isFavorite = favoriteSigs.has(sig);
-            const harmony = scoreColorHarmony(list);
+            const harmony = scoreColorHarmony(list) + scorePatternHarmony(list);
             const favBonus = isFavorite ? 28 : 0;
             const totalScore = o.score + t.score + b.score + s.score + harmony + favBonus;
             const combo = {
@@ -700,6 +736,8 @@
     COLOR_META,
     CATEGORY_META,
     STYLE_OPTIONS,
+    PATTERN_META,
+    detectPattern,
     DEFAULT_WARDROBE,
     getWeatherInfo,
     judgeUmbrella,
