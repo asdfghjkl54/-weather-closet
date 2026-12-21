@@ -93,6 +93,8 @@
   let currentRecommendation = null;
   let comboIndex = 0;
   let pinnedFavoriteCombo = null;
+  let activeTimelineSlotId = null; // null = live current time; 'morning' | 'noon' | 'evening'
+  let lastTimelineSlots = [];
   let widgetSize = 'medium';
   let widgetTheme = 'auto';
   let linkedFileHandle = null;
@@ -452,6 +454,8 @@
       currentScenario = 'live';
       $('scenarioSelect').value = 'live';
       comboIndex = 0;
+      activeTimelineSlotId = null;
+      pinnedFavoriteCombo = null;
       const timeStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
       const srcTag = currentWeather.primarySourceName ? `${currentWeather.primarySourceName} 기준` : 'Open-Meteo 기준';
       $('weatherStatusLine').textContent = `실시간 ${srcTag} (${timeStr} 갱신) · 보유 옷장 ${wardrobe.items.length}벌 연동`;
@@ -476,6 +480,8 @@
     if (sc) {
       currentWeather = { ...sc, isLive: false };
       comboIndex = 0;
+      activeTimelineSlotId = null;
+      pinnedFavoriteCombo = null;
       $('weatherStatusLine').textContent = `시뮬레이션 모드: ${sc.label} 조건으로 비주얼 코디와 위젯을 시험 중입니다.`;
       renderAll();
     }
@@ -500,8 +506,23 @@
     return currentRecommendation?.combos?.[comboIndex] || null;
   }
 
+  function getEffectiveWeatherForOutfit() {
+    if (!activeTimelineSlotId) return currentWeather;
+    const slot = lastTimelineSlots.find((s) => s.id === activeTimelineSlotId);
+    if (!slot) return currentWeather;
+    return {
+      ...currentWeather,
+      temp: slot.temp,
+      feelsLike: slot.feelsLike,
+      precipProb: slot.precipProb,
+      precipMm: slot.precipMm,
+      weatherCode: slot.weatherCode
+    };
+  }
+
   function renderAll() {
-    currentRecommendation = Engine.recommendOutfits(wardrobe, currentWeather, {
+    const outfitWeather = getEffectiveWeatherForOutfit();
+    currentRecommendation = Engine.recommendOutfits(wardrobe, outfitWeather, {
       mode: wardrobe.settings?.mode || 'auto',
       avoidYesterday: wardrobe.settings?.avoidYesterday !== false,
       tempSensitivity: wardrobe.settings?.tempSensitivity ?? 0,
@@ -513,12 +534,48 @@
     $('tabClosetCount').textContent = wardrobe.items.length;
     renderScope();
     renderHomeView();
+    renderCommuteTimeline();
     renderClosetGrid();
     renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
     renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
     renderHistory();
     renderFavoritesAndBlocked();
     syncSettingsUI();
+  }
+
+  function renderCommuteTimeline() {
+    const grid = $('commuteTimelineGrid');
+    const summaryEl = $('commuteTimelineSummary');
+    const resetBtn = $('resetTimelineSlotBtn');
+    if (!grid || !Providers || !Providers.buildCommuteTimeline) return;
+
+    const baseCombo = currentRecommendation?.combos?.[0] || getActiveCombo();
+    const tl = Providers.buildCommuteTimeline(currentWeather, baseCombo, wardrobe.settings || {});
+    lastTimelineSlots = tl.slots;
+
+    if (resetBtn) resetBtn.hidden = !activeTimelineSlotId;
+    if (summaryEl) summaryEl.textContent = tl.summary;
+
+    grid.innerHTML = tl.slots
+      .map((s) => {
+        const wInfo = Engine.getWeatherInfo(s.weatherCode);
+        const selected = activeTimelineSlotId === s.id;
+        return `
+          <button type="button" class="commute-slot ${selected ? 'is-selected' : ''}" data-slot="${s.id}" title="클릭하면 ${s.label}(${s.timeLabel}) 기준 코디 미리보기">
+            <div class="commute-slot-head">
+              <span class="commute-slot-label">${s.label} ${s.timeLabel}</span>
+              ${selected ? '<span class="commute-now-tag">미리보기</span>' : s.isCurrent ? '<span class="commute-now-tag">현재</span>' : ''}
+            </div>
+            <div class="commute-temp-row">
+              <span class="commute-temp">${Math.round(s.temp)}°</span>
+              <span class="commute-feels">체감 ${Math.round(s.feelsLike)}° · ${wInfo.label}</span>
+            </div>
+            <span class="commute-action-chip tone-${s.layerTone}">${escapeHtml(s.layerAction)}</span>
+            ${s.isRainy ? `<span class="commute-rain-note">☂️ 강수 ${Math.round(s.precipProb)}%</span>` : ''}
+          </button>
+        `;
+      })
+      .join('');
   }
 
   function renderScope() {
@@ -820,9 +877,11 @@
     }
     if (blockBtn) blockBtn.disabled = false;
 
+    const activeSlot = activeTimelineSlotId ? lastTimelineSlots.find((s) => s.id === activeTimelineSlotId) : null;
+    const slotPrefix = activeSlot ? `[${activeSlot.label} ${activeSlot.timeLabel} 기준 미리보기] ` : '';
     $('outfitReason').textContent = pinnedFavoriteCombo
       ? `★ 내 최애 코디 적용 중 · ${combo.reason || '저장된 즐겨찾기 조합'}`
-      : `${combo.reason} (추천 조합 ${comboIndex + 1} / ${rec.combos.length})`;
+      : `${slotPrefix}${combo.reason} (추천 조합 ${comboIndex + 1} / ${rec.combos.length})`;
 
     const slotOrder = [
       { key: 'outer', label: '아우터' },
@@ -1795,6 +1854,24 @@
       wardrobe.settings.mode = btn.dataset.mode;
       comboIndex = 0;
       saveWardrobe();
+      renderAll();
+    });
+
+    // Commute timeline slot click preview
+    $('commuteTimelineGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.commute-slot');
+      if (!btn) return;
+      const slotId = btn.dataset.slot;
+      activeTimelineSlotId = activeTimelineSlotId === slotId ? null : slotId;
+      pinnedFavoriteCombo = null;
+      comboIndex = 0;
+      renderAll();
+    });
+
+    $('resetTimelineSlotBtn')?.addEventListener('click', () => {
+      activeTimelineSlotId = null;
+      pinnedFavoriteCombo = null;
+      comboIndex = 0;
       renderAll();
     });
 

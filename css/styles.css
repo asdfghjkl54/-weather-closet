@@ -642,6 +642,132 @@ select:focus-visible {
   line-height: 1.38;
 }
 
+/* Commute Time-Slot Layering Timeline (08h / 14h / 19h) */
+.commute-timeline-box {
+  margin-top: 1.05rem;
+  padding-top: 0.95rem;
+  border-top: 1px solid var(--line);
+}
+
+.commute-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.commute-slot {
+  text-align: left;
+  padding: 0.65rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.commute-slot:hover {
+  border-color: var(--indigo);
+  background: #f4f8fc;
+}
+
+.commute-slot.is-selected {
+  border-color: var(--indigo);
+  background: #edf4fb;
+  box-shadow: inset 0 0 0 1px var(--indigo);
+}
+
+.commute-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+}
+
+.commute-slot-label {
+  font-size: 0.78rem;
+  font-weight: 680;
+  color: var(--ink);
+}
+
+.commute-now-tag {
+  font-size: 0.65rem;
+  font-weight: 650;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: var(--indigo);
+  color: #ffffff;
+}
+
+.commute-temp-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.commute-temp {
+  font-size: 1.12rem;
+  font-weight: 720;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.commute-feels {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.commute-action-chip {
+  align-self: flex-start;
+  margin-top: 0.12rem;
+  font-size: 0.71rem;
+  font-weight: 650;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+
+.commute-action-chip.tone-warm {
+  background: #edf3f9;
+  border-color: #bfd4e8;
+  color: var(--indigo);
+}
+
+.commute-action-chip.tone-light {
+  background: var(--signal-ok-bg);
+  border-color: #c6e6d0;
+  color: var(--signal-ok);
+}
+
+.commute-action-chip.tone-hot {
+  background: var(--signal-warn-bg);
+  border-color: #f4d3bc;
+  color: var(--signal-warn);
+}
+
+.commute-rain-note {
+  font-size: 0.71rem;
+  font-weight: 630;
+  color: var(--signal-bad);
+}
+
+.commute-summary {
+  margin: 0.6rem 0 0;
+  padding: 0.58rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  border-left: 3px solid var(--indigo);
+  font-size: 0.8rem;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
 .outfit-reason {
   padding: 0.75rem 0.95rem;
   background: var(--paper);

@@ -354,6 +354,7 @@
     const weatherUrl =
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
       `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
+      `&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code` +
       `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset` +
       `&timezone=Asia%2FSeoul&forecast_days=5`;
 
@@ -368,6 +369,7 @@
 
     const cur = wData.current || {};
     const daily = wData.daily || {};
+    const hourly = wData.hourly || {};
     const air = (aData && aData.current) || {};
 
     const dailyForecast = (daily.time || []).map((dateStr, i) => ({
@@ -378,6 +380,21 @@
       precipProb: daily.precipitation_probability_max?.[i] ?? 0,
       precipMm: Math.round((daily.precipitation_sum?.[i] ?? 0) * 10) / 10
     }));
+
+    const todayPrefix = daily.time?.[0] || fmtYmdDashed(getKstNow());
+    const todayHours = [];
+    (hourly.time || []).forEach((tStr, i) => {
+      if (!String(tStr).startsWith(todayPrefix)) return;
+      const hour = Number(String(tStr).slice(11, 13));
+      todayHours.push({
+        hour,
+        temp: Math.round((hourly.temperature_2m?.[i] ?? cur.temperature_2m ?? 15) * 10) / 10,
+        feelsLike: Math.round((hourly.apparent_temperature?.[i] ?? hourly.temperature_2m?.[i] ?? 15) * 10) / 10,
+        precipProb: Math.round(hourly.precipitation_probability?.[i] ?? 0),
+        precipMm: Math.round((hourly.precipitation?.[i] ?? 0) * 10) / 10,
+        weatherCode: hourly.weather_code?.[i] ?? 0
+      });
+    });
 
     return {
       id: 'openMeteo',
@@ -396,6 +413,7 @@
       sunrise: daily.sunrise?.[0] || null,
       sunset: daily.sunset?.[0] || null,
       dailyForecast,
+      todayHours,
       air: {
         usAqi: air.us_aqi ?? calcUsAqiFromPm(air.pm2_5, air.pm10),
         pm10: Math.round((air.pm10 ?? 25) * 10) / 10,
@@ -687,6 +705,7 @@
         tempSpread
       },
       dailyForecast: dailyWithFlags,
+      todayHours: (openMeteo.status === 'ok' && Array.isArray(openMeteo.todayHours)) ? openMeteo.todayHours : [],
       rainAnomalies: anomalies,
       fetchedAt: new Date().toISOString(),
       isLive: true
@@ -1042,12 +1061,141 @@
     };
   }
 
+  // Builds 3 commute time slots (출근 08시, 낮 14시, 퇴근 19시) + layering summary
+  function buildCommuteTimeline(weather, combo, settings) {
+    const sens = Number(settings?.tempSensitivity ?? 0) || 0;
+    const inner = settings?.wearInnerwear ? 2.5 : 0;
+    const hours = Array.isArray(weather?.todayHours) ? weather.todayHours : [];
+
+    const slotDefs = [
+      { id: 'morning', label: '출근', timeLabel: '08시', targetHour: 8, fallbackRatio: 0.15 },
+      { id: 'noon', label: '낮', timeLabel: '14시', targetHour: 14, fallbackRatio: 0.95 },
+      { id: 'evening', label: '퇴근', timeLabel: '19시', targetHour: 19, fallbackRatio: 0.35 }
+    ];
+
+    const minT = weather?.minTemp ?? ((weather?.temp ?? 15) - 4);
+    const maxT = weather?.maxTemp ?? ((weather?.temp ?? 15) + 4);
+    const feelsDiff = (weather?.feelsLike ?? weather?.temp ?? 15) - (weather?.temp ?? 15);
+    const nowHour = new Date().getHours();
+
+    const slots = slotDefs.map((def) => {
+      const exact = hours.find((h) => h.hour === def.targetHour);
+      let temp, feelsLike, precipProb, precipMm, weatherCode;
+
+      if (exact) {
+        temp = exact.temp;
+        feelsLike = exact.feelsLike;
+        precipProb = exact.precipProb;
+        precipMm = exact.precipMm;
+        weatherCode = exact.weatherCode;
+      } else {
+        // Synthesize realistic diurnal curve for scenarios or offline mode
+        temp = Math.round((minT + (maxT - minT) * def.fallbackRatio) * 10) / 10;
+        feelsLike = Math.round((temp + feelsDiff) * 10) / 10;
+        precipProb = Math.round(weather?.precipProb ?? 10);
+        precipMm = weather?.precipMm ?? 0;
+        weatherCode = weather?.weatherCode ?? 0;
+        // For suddenRain scenario, simulate morning dry -> evening rain
+        if (weather?.id === 'suddenRain') {
+          if (def.id === 'morning') { precipProb = 15; precipMm = 0; weatherCode = 2; }
+          else if (def.id === 'noon') { precipProb = 45; precipMm = 0.8; weatherCode = 3; }
+          else { precipProb = 85; precipMm = 8.4; weatherCode = 63; }
+        }
+      }
+
+      const effTemp = Math.round((feelsLike + sens + inner) * 10) / 10;
+      const isRainy = precipProb >= 45 || precipMm >= 0.5 || weatherCode >= 51;
+
+      let layerAction = '상의 단독';
+      let layerTone = 'light';
+      if (combo?.outer) {
+        if (effTemp <= 15) {
+          layerAction = '아우터 착용';
+          layerTone = 'warm';
+        } else if (effTemp <= 19) {
+          layerAction = '가볍게 걸치기';
+          layerTone = 'mid';
+        } else {
+          layerAction = '아우터 벗기';
+          layerTone = 'light';
+        }
+      } else if (effTemp <= 16) {
+        layerAction = '겉옷 챙기기';
+        layerTone = 'mid';
+      } else if (effTemp >= 27) {
+        layerAction = '시원한 복장';
+        layerTone = 'hot';
+      }
+
+      const isCurrent =
+        (def.id === 'morning' && nowHour >= 5 && nowHour < 11) ||
+        (def.id === 'noon' && nowHour >= 11 && nowHour < 17) ||
+        (def.id === 'evening' && (nowHour >= 17 || nowHour < 5));
+
+      return {
+        ...def,
+        temp,
+        feelsLike,
+        effTemp,
+        precipProb,
+        precipMm,
+        weatherCode,
+        isRainy,
+        layerAction,
+        layerTone,
+        isCurrent
+      };
+    });
+
+    // Find first rain onset hour (07:00 ~ 23:00)
+    let rainStartHour = null;
+    if (hours.length > 0) {
+      const firstRain = hours.find((h) => h.hour >= 7 && h.hour <= 23 && (h.precipProb >= 50 || h.precipMm >= 0.5 || h.weatherCode >= 51));
+      if (firstRain) rainStartHour = firstRain.hour;
+    } else if (slots[2].isRainy && !slots[0].isRainy) {
+      rainStartHour = 18;
+    }
+
+    // Build concise 1-line commute layering summary
+    const m = slots[0], n = slots[1], e = slots[2];
+    const spread = Math.round(Math.max(m.temp, n.temp, e.temp) - Math.min(m.temp, n.temp, e.temp));
+    const summaryParts = [];
+    if (combo?.outer) {
+      if (m.layerTone === 'warm' && n.layerTone === 'light') {
+        summaryParts.push(`일교차 ${spread}°C — 출근(${Math.round(m.temp)}°)엔 ${combo.outer.name} 착용, 낮(${Math.round(n.temp)}°)엔 벗고 상의 단독, 퇴근(${Math.round(e.temp)}°)에 다시 걸치세요.`);
+      } else if (m.layerTone === 'warm' && n.layerTone === 'mid') {
+        summaryParts.push(`아침(${Math.round(m.temp)}°)·퇴근(${Math.round(e.temp)}°)은 쌀쌀하니 ${combo.outer.name} 챙기고, 낮(${Math.round(n.temp)}°)엔 가볍게 오픈 착용하세요.`);
+      } else if (m.layerTone === 'warm' && n.layerTone === 'warm') {
+        summaryParts.push(`종일 쌀쌀(${Math.round(m.temp)}°~${Math.round(n.temp)}°) — 출근부터 퇴근까지 ${combo.outer.name} 보온 유지하세요.`);
+      } else {
+        summaryParts.push(`온화한 하루(${Math.round(m.temp)}°~${Math.round(n.temp)}°) — 필요할 때만 겉옷을 가볍게 걸치세요.`);
+      }
+    } else {
+      summaryParts.push(`따뜻한 하루(${Math.round(m.temp)}°~${Math.round(n.temp)}°) — 아우터 없이 가볍게 활동하기 좋습니다.`);
+    }
+
+    if (rainStartHour !== null && !m.isRainy) {
+      const hrStr = rainStartHour >= 12 ? `오후 ${rainStartHour === 12 ? 12 : rainStartHour - 12}시` : `오전 ${rainStartHour}시`;
+      summaryParts.push(`${hrStr}경 비/눈 시작 예보 — 출근할 때 맑아도 우산을 챙기세요.`);
+    } else if (m.isRainy || n.isRainy || e.isRainy) {
+      summaryParts.push('외출 시간대 강수 예보가 있으니 우산과 방수 아이템을 챙기세요.');
+    }
+
+    return {
+      slots,
+      spread,
+      rainStartHour,
+      summary: summaryParts.join(' ')
+    };
+  }
+
   global.WeatherProviders = {
     loadApiConfig,
     saveApiConfig,
     loadForecastHistory,
     mergeExternalForecastHistory,
     evaluateRainAnomalies,
+    buildCommuteTimeline,
     latLonToKmaGrid,
     calcUsAqiFromPm,
     formatWindDir,
