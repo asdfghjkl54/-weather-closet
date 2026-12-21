@@ -77,72 +77,97 @@
   }
 
   function getSkyGradientStops(sceneType, themeMode, skyPhase) {
+    if (themeMode === 'editorial') {
+      // Rich matte editorial atmospheric skies — high-visibility particles & celestial bodies,
+      // zero cliché saturated cyan/sky-blue gradients, cohesive with warm-stone monochrome UI.
+      const isNight = skyPhase === 'night';
+      const editorialMap = {
+        typhoon: ['#111418', '#22272e', '#323942'],
+        thunder: ['#13161b', '#262b33'],
+        'heavy-rain': isNight ? ['#13171d', '#222831'] : ['#1b2026', '#2f3740'],
+        rain: isNight ? ['#161a20', '#262c35'] : ['#222830', '#37404a'],
+        drizzle: isNight ? ['#1a1f26', '#2b323c'] : ['#2d343d', '#454f5a'],
+        sleet: isNight ? ['#1a2028', '#2c3440'] : ['#2d3540', '#485360'],
+        blizzard: isNight ? ['#1e242c', '#313a46'] : ['#323a44', '#505a66'],
+        snow: isNight ? ['#1f252d', '#333c48'] : ['#38404a', '#57626e'],
+        dust: isNight ? ['#2e261b', '#473a29'] : ['#4e402c', '#766143'],
+        fog: isNight ? ['#252a30', '#3a4047'] : ['#495057', '#6c757c'],
+        cloudy: isNight ? ['#1b2027', '#2d343e'] : ['#363d44', '#525b63'],
+        'partly-cloudy': ['#354043', '#526164'],
+        'clear-night': ['#11141b', '#1d222e', '#282f3e'],
+        dawn: ['#2a262c', '#5b4342', '#9e6c54'],
+        dusk: ['#242029', '#56393b', '#9c5d45'],
+        heat: ['#573927', '#865b3d'],
+        sunny: isNight ? ['#141820', '#242a36'] : ['#33433f', '#52665f']
+      };
+      return editorialMap[sceneType] || ['#2a3136', '#434d53'];
+    }
     if (themeMode === 'light') {
       const lightMap = {
-        typhoon: ['#b8c7d9', '#7f93ab'],
-        thunder: ['#cbd5e1', '#94a3b8'],
-        'heavy-rain': ['#cbd7e4', '#a3b6c9'],
-        rain: ['#dce5ee', '#b9c9d8'],
-        drizzle: ['#e0e8f0', '#c4d2df'],
-        sleet: ['#dae4ef', '#b8cadb'],
-        blizzard: ['#dbe6f2', '#bccddf'],
-        snow: ['#e2ebf5', '#cbd8e6'],
-        dust: ['#efe3ce', '#d9c5a0'],
-        fog: ['#e8edf2', '#cfd7df'],
-        cloudy: ['#e6ecf2', '#cfd9e3'],
-        'partly-cloudy': ['#dfedf9', '#c6dcf0'],
-        'clear-night': ['#d8e2f3', '#b9c8e3'],
-        dawn: ['#d4dff2', '#f1d6cb', '#f7dfd0'],
-        dusk: ['#c5cfe8', '#e5c6c4', '#f2d3b8'],
-        heat: ['#fbf0dc', '#f2d9b1'],
-        sunny: ['#dcedfc', '#badaf5']
+        typhoon: ['#dcdad4', '#c5c2ba'],
+        thunder: ['#e0ded8', '#cbc8c0'],
+        'heavy-rain': ['#e5e3dd', '#d2cfc7'],
+        rain: ['#eae8e2', '#d9d6ce'],
+        drizzle: ['#eeece7', '#dfdcd5'],
+        sleet: ['#eae9e5', '#d9d7d1'],
+        blizzard: ['#eeeeea', '#dfdfda'],
+        snow: ['#f3f2ee', '#e6e4de'],
+        dust: ['#f2eadc', '#e2d4bc'],
+        fog: ['#f0efe9', '#e2e0d9'],
+        cloudy: ['#eeece6', '#e0ddd5'],
+        'partly-cloudy': ['#f5f4ef', '#eae7df'],
+        'clear-night': ['#e5e4df', '#d7d5ce'],
+        dawn: ['#f4eee6', '#eaded2'],
+        dusk: ['#f1ebe5', '#e5d8ce'],
+        heat: ['#f8f0e4', '#eedcc7'],
+        sunny: ['#f7f6f1', '#ece9e1']
       };
-      return lightMap[sceneType] || ['#eef2f6', '#dbe3ec'];
+      return lightMap[sceneType] || ['#f4f3ee', '#e8e5dc'];
     }
     if (themeMode === 'dark') {
       const darkMap = {
-        typhoon: ['#090f19', '#19263b'],
-        thunder: ['#0c111b', '#1a2335'],
-        'heavy-rain': ['#0f1723', '#1c2a3c'],
-        rain: ['#111924', '#1f2c3c'],
-        drizzle: ['#15202d', '#243447'],
-        sleet: ['#152030', '#26384d'],
-        blizzard: ['#172538', '#2a3e58'],
-        snow: ['#162030', '#253449'],
-        dust: ['#292219', '#3d3222'],
-        fog: ['#1f2833', '#364352'],
-        cloudy: ['#171e29', '#273242'],
-        'partly-cloudy': ['#15263d', '#233c5c'],
-        'clear-night': ['#081020', '#162747'],
-        dawn: ['#1d243b', '#3d2d3d', '#5d3b34'],
-        dusk: ['#171e38', '#3c2740', '#5e3236'],
-        heat: ['#261c17', '#3b281c'],
-        sunny: ['#132338', '#1e3857']
+        typhoon: ['#131518', '#1f2226'],
+        thunder: ['#15171a', '#22252a'],
+        'heavy-rain': ['#17191c', '#25282d'],
+        rain: ['#191b1e', '#272a2f'],
+        drizzle: ['#1c1e21', '#2a2d32'],
+        sleet: ['#1b1e21', '#2a2e33'],
+        blizzard: ['#1d2024', '#2c3036'],
+        snow: ['#1c1f23', '#2b2f35'],
+        dust: ['#25211a', '#352f24'],
+        fog: ['#202225', '#303338'],
+        cloudy: ['#1c1e21', '#2a2d32'],
+        'partly-cloudy': ['#1b1d20', '#292c31'],
+        'clear-night': ['#141619', '#212429'],
+        dawn: ['#232022', '#372e2b'],
+        dusk: ['#221f22', '#382c2a'],
+        heat: ['#26201a', '#382d23'],
+        sunny: ['#1a1c1f', '#282b30']
       };
-      return darkMap[sceneType] || ['#141a24', '#212b38'];
+      return darkMap[sceneType] || ['#181a1d', '#25282d'];
     }
-    // Auto Apple Weather-inspired atmospheric skies (also darkens overcast/rain/snow at night)
+    // Auto quiet editorial atmospheric tones (no saturated blue gradients)
     const isNight = skyPhase === 'night';
     const autoMap = {
-      typhoon: ['#0c1524', '#1d314a', '#2c4157'],
-      thunder: ['#0f1624', '#1f2b40'],
-      'heavy-rain': isNight ? ['#0f1927', '#1d2d40'] : ['#1b2a3c', '#2e4157'],
-      rain: isNight ? ['#131d2b', '#233346'] : ['#233244', '#374a5f'],
-      drizzle: isNight ? ['#172434', '#293b4f'] : ['#314459', '#4c6278'],
-      sleet: isNight ? ['#18263a', '#2b4059'] : ['#304660', '#516a87'],
-      blizzard: isNight ? ['#1b2b42', '#314969'] : ['#334b68', '#5c7899'],
-      snow: isNight ? ['#1e2d42', '#354b66'] : ['#3a516e', '#627d9c'],
-      dust: isNight ? ['#3b3022', '#594833'] : ['#6e593d', '#927954'],
-      fog: isNight ? ['#253140', '#3d4d5e'] : ['#5b6c7d', '#8697a8'],
-      cloudy: isNight ? ['#192536', '#2c3d52'] : ['#3e5268', '#60778f'],
-      'partly-cloudy': ['#245f97', '#4e8ec4'],
-      'clear-night': ['#091328', '#15284c', '#1f3b69'],
-      dawn: ['#2a3f6b', '#7b5b7a', '#d78a61'],
-      dusk: ['#1e2d59', '#6c4569', '#cb6f53'],
-      heat: ['#c77b2e', '#2e6ea6'],
-      sunny: ['#1e66ac', '#4692d4']
+      typhoon: ['#1b1e22', '#2d3238'],
+      thunder: ['#1d2024', '#2e333a'],
+      'heavy-rain': isNight ? ['#1b1e22', '#2a2e34'] : ['#2b2f34', '#3d4248'],
+      rain: isNight ? ['#1e2125', '#2d3137'] : ['#32373c', '#464c52'],
+      drizzle: isNight ? ['#212428', '#31353b'] : ['#3d4247', '#53585e'],
+      sleet: isNight ? ['#222529', '#33383e'] : ['#3e4348', '#555b62'],
+      blizzard: isNight ? ['#25282d', '#373c42'] : ['#44494f', '#5d636a'],
+      snow: isNight ? ['#26292e', '#3a3f46'] : ['#4c5157', '#666c73'],
+      dust: isNight ? ['#342d23', '#4a4031'] : ['#5c503e', '#7a6b54'],
+      fog: isNight ? ['#282b2f', '#3c4046'] : ['#52565a', '#6d7276'],
+      cloudy: isNight ? ['#212428', '#33373d'] : ['#45494e', '#5d6268'],
+      'partly-cloudy': ['#3a4046', '#545b62'],
+      'clear-night': ['#17191d', '#262930'],
+      dawn: ['#3c3536', '#69554d', '#9a7a69'],
+      dusk: ['#342f33', '#614a46', '#926b5a'],
+      heat: ['#6d523b', '#8d6c4e'],
+      sunny: ['#31393f', '#4b555c']
     };
-    return autoMap[sceneType] || ['#25639a', '#3d74a8'];
+    return autoMap[sceneType] || ['#2e3338', '#454b52'];
   }
 
   function createParticles(sceneType, w, h, compact, skyPhase, windSpeed = 5) {
@@ -389,44 +414,37 @@
     ctx.restore();
   }
 
-  function drawSunOrb(ctx, sx, sy, w, h, sceneType, isLight, now, opacity) {
+  function drawSunOrb(ctx, sx, sy, w, h, sceneType, isLight, now, opacity, isEditorial = false) {
     ctx.save();
     ctx.globalAlpha = opacity;
-    const pulse = 1 + Math.sin(now * 0.0014) * 0.06;
     const isWarm = sceneType === 'dawn' || sceneType === 'dusk' || sceneType === 'heat';
-    const maxR = Math.min(w, h) * (isWarm ? 0.56 : 0.44) * pulse;
+    const pulse = 1 + Math.sin(now * 0.0012) * 0.04;
+    const maxR = Math.min(w, h) * (isWarm ? 0.52 : 0.42) * pulse;
     const sunGrad = ctx.createRadialGradient(sx, sy, 3, sx, sy, maxR);
     if (isLight) {
-      sunGrad.addColorStop(0, isWarm ? 'rgba(234, 88, 12, 0.48)' : 'rgba(251, 191, 36, 0.45)');
-      sunGrad.addColorStop(0.45, 'rgba(251, 191, 36, 0.16)');
-      sunGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      sunGrad.addColorStop(0, isWarm ? 'rgba(180, 90, 52, 0.34)' : 'rgba(196, 152, 74, 0.32)');
+      sunGrad.addColorStop(0.5, 'rgba(196, 152, 74, 0.1)');
+      sunGrad.addColorStop(1, 'rgba(196, 152, 74, 0)');
+    } else if (isEditorial) {
+      sunGrad.addColorStop(0, isWarm ? 'rgba(244, 178, 128, 0.68)' : 'rgba(246, 224, 168, 0.56)');
+      sunGrad.addColorStop(0.42, isWarm ? 'rgba(218, 134, 88, 0.24)' : 'rgba(232, 206, 144, 0.18)');
+      sunGrad.addColorStop(1, 'rgba(232, 206, 144, 0)');
     } else {
-      sunGrad.addColorStop(0, isWarm ? 'rgba(253, 186, 116, 0.72)' : 'rgba(254, 240, 138, 0.64)');
-      sunGrad.addColorStop(0.38, isWarm ? 'rgba(251, 146, 60, 0.28)' : 'rgba(253, 224, 71, 0.22)');
-      sunGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      sunGrad.addColorStop(0, isWarm ? 'rgba(235, 178, 134, 0.56)' : 'rgba(244, 224, 174, 0.48)');
+      sunGrad.addColorStop(0.45, isWarm ? 'rgba(218, 148, 102, 0.18)' : 'rgba(244, 224, 174, 0.14)');
+      sunGrad.addColorStop(1, 'rgba(244, 224, 174, 0)');
     }
     ctx.fillStyle = sunGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Core sun disc
-    ctx.fillStyle = isLight ? 'rgba(245, 158, 11, 0.78)' : isWarm ? 'rgba(255, 237, 213, 0.92)' : 'rgba(254, 249, 195, 0.92)';
+    ctx.fillStyle = isLight
+      ? 'rgba(180, 128, 60, 0.65)'
+      : isWarm
+        ? 'rgba(255, 226, 198, 0.92)'
+        : 'rgba(252, 244, 214, 0.9)';
     ctx.beginPath();
-    ctx.arc(sx, sy, Math.max(6, Math.min(12, h * 0.09)), 0, Math.PI * 2);
+    ctx.arc(sx, sy, Math.max(7, Math.min(12, h * 0.095)), 0, Math.PI * 2);
     ctx.fill();
-
-    // Gentle diagonal sunbeams
-    ctx.translate(sx, sy);
-    ctx.rotate(Math.sin(now * 0.0003) * 0.05);
-    for (let i = 0; i < 4; i++) {
-      ctx.rotate(0.45);
-      ctx.fillStyle = isLight ? 'rgba(251, 191, 36, 0.07)' : 'rgba(255, 255, 255, 0.06)';
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-11, maxR * 1.25);
-      ctx.lineTo(11, maxR * 1.25);
-      ctx.closePath();
-      ctx.fill();
-    }
     ctx.restore();
   }
 
@@ -468,18 +486,19 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
+    const isEditorial = themeMode === 'editorial';
     const isLight = themeMode === 'light';
     const isHeavyCloud = ['typhoon', 'thunder', 'heavy-rain', 'rain', 'drizzle', 'snow', 'blizzard', 'sleet', 'fog'].includes(sceneType);
 
-    // 2. Subtle celestial arc (like Apple Weather sun/moon sky path) on wide hero banner
+    // 2. Subtle celestial arc on wide hero banner
     if (astro && w >= 420 && !isHeavyCloud) {
       ctx.save();
-      ctx.strokeStyle = isLight ? 'rgba(30, 58, 95, 0.14)' : 'rgba(255, 255, 255, 0.14)';
-      ctx.setLineDash([3, 5]);
+      ctx.strokeStyle = isLight ? 'rgba(60, 62, 66, 0.14)' : 'rgba(255, 255, 255, 0.15)';
+      ctx.setLineDash([2, 5]);
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(w * 0.08, h * 0.85);
-      ctx.quadraticCurveTo(w * 0.5, h * 0.02, w * 0.92, h * 0.85);
+      ctx.quadraticCurveTo(w * 0.5, h * 0.06, w * 0.92, h * 0.85);
       ctx.stroke();
       ctx.restore();
     }
@@ -489,32 +508,31 @@
       if (astro.sun.isUp) {
         const sx = astro.sun.x * w;
         const sy = astro.sun.y * h;
-        const sunOpacity = isHeavyCloud ? 0.25 : sceneType === 'cloudy' ? 0.5 : 1;
-        drawSunOrb(ctx, sx, sy, w, h, sceneType, isLight, now, sunOpacity);
+        const sunOpacity = isHeavyCloud ? 0.24 : sceneType === 'cloudy' ? 0.48 : 0.96;
+        drawSunOrb(ctx, sx, sy, w, h, sceneType, isLight, now, sunOpacity, isEditorial);
       }
 
       if (astro.moon.isUp) {
         const mx = astro.moon.x * w;
         const my = astro.moon.y * h;
-        const moonR = Math.max(8, Math.min(14, h * 0.11));
+        const moonR = Math.max(8, Math.min(13, h * 0.105));
         const moonOpacity =
           skyPhase === 'night'
-            ? isHeavyCloud ? 0.45 : 0.96
-            : isHeavyCloud ? 0.12 : 0.38; // Subtle daytime moon when above horizon!
+            ? isHeavyCloud ? 0.42 : 0.94
+            : isHeavyCloud ? 0.12 : 0.34;
         drawMoonWithPhase(ctx, mx, my, moonR, astro.moon, isLight, moonOpacity);
       } else if (skyPhase === 'night' && sceneType === 'clear-night') {
-        // If moon is currently below horizon at night, show a subtle faint phase reference high right
         const moonR = Math.max(7, Math.min(11, h * 0.09));
-        drawMoonWithPhase(ctx, w * 0.86, h * 0.26, moonR, astro.moon, isLight, 0.32);
+        drawMoonWithPhase(ctx, w * 0.86, h * 0.26, moonR, astro.moon, isLight, 0.4);
       }
     }
 
     if (sceneType === 'snow' || sceneType === 'blizzard' || sceneType === 'sleet') {
-      ctx.fillStyle = isLight ? 'rgba(255,255,255,0.55)' : 'rgba(241, 245, 249, 0.16)';
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.55)' : 'rgba(246, 245, 241, 0.16)';
       ctx.beginPath();
       ctx.moveTo(0, h);
-      ctx.quadraticCurveTo(w * 0.28, h - 16, w * 0.56, h - 7);
-      ctx.quadraticCurveTo(w * 0.82, h, w, h - 13);
+      ctx.quadraticCurveTo(w * 0.28, h - 15, w * 0.56, h - 7);
+      ctx.quadraticCurveTo(w * 0.82, h, w, h - 12);
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fill();
@@ -523,14 +541,14 @@
     // Soft atmospheric visibility veil for Fog / Mist
     if (sceneType === 'fog') {
       const fogWash = ctx.createLinearGradient(0, 0, 0, h);
-      fogWash.addColorStop(0, isLight ? 'rgba(255,255,255,0.22)' : 'rgba(226, 232, 240, 0.12)');
-      fogWash.addColorStop(1, isLight ? 'rgba(255,255,255,0.5)' : 'rgba(226, 232, 240, 0.34)');
+      fogWash.addColorStop(0, isLight ? 'rgba(255,255,255,0.2)' : 'rgba(240, 239, 234, 0.1)');
+      fogWash.addColorStop(1, isLight ? 'rgba(255,255,255,0.46)' : 'rgba(240, 239, 234, 0.3)');
       ctx.fillStyle = fogWash;
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 4. Weather particles
-    const step = dt / 16.67;
+    // 4. Weather particles (clear, unmistakable visibility at calm pace)
+    const step = (dt / 16.67) * (isEditorial ? 0.85 : 0.9);
     for (const p of state.particles) {
       if (p.kind === 'cloud') {
         if (!REDUCED_MOTION) {
@@ -539,8 +557,8 @@
         }
         const cloudColor =
           sceneType === 'thunder'
-            ? isLight ? `rgba(51, 65, 85, ${p.alpha})` : `rgba(15, 23, 42, ${p.alpha + 0.14})`
-            : isLight ? `rgba(255, 255, 255, ${p.alpha + 0.35})` : `rgba(241, 245, 249, ${p.alpha})`;
+            ? isLight ? `rgba(62, 66, 70, ${p.alpha * 0.5})` : `rgba(14, 17, 22, ${p.alpha + 0.16})`
+            : isLight ? `rgba(255, 255, 255, ${Math.min(0.55, p.alpha + 0.25)})` : `rgba(244, 243, 238, ${p.alpha * 0.95})`;
         ctx.fillStyle = cloudColor;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
@@ -556,7 +574,7 @@
             p.y = -15 - Math.random() * 25;
           }
         }
-        ctx.strokeStyle = isLight ? `rgba(30, 64, 110, ${p.alpha})` : `rgba(219, 234, 254, ${p.alpha})`;
+        ctx.strokeStyle = isLight ? `rgba(52, 56, 62, ${p.alpha * 0.65})` : `rgba(242, 244, 246, ${Math.min(0.85, p.alpha + 0.14)})`;
         ctx.lineWidth = p.width;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -572,15 +590,15 @@
             p.y = h - 3 - Math.random() * 8;
           }
         }
-        const a = Math.max(0, 1 - p.r / p.maxR) * 0.32;
-        ctx.strokeStyle = isLight ? `rgba(30, 64, 110, ${a})` : `rgba(224, 242, 254, ${a})`;
-        ctx.lineWidth = 1;
+        const a = Math.max(0, 1 - p.r / p.maxR) * 0.38;
+        ctx.strokeStyle = isLight ? `rgba(52, 56, 62, ${a})` : `rgba(242, 244, 246, ${a})`;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, p.r, p.r * 0.35, 0, 0, Math.PI * 2);
         ctx.stroke();
       } else if (p.kind === 'flake') {
         if (!REDUCED_MOTION) {
-          p.phase += 0.024 * step;
+          p.phase += 0.022 * step;
           p.y += p.vy * step;
           p.x += (p.vx + Math.sin(p.phase) * p.sway) * step;
           if (p.y > h + 8) {
@@ -590,7 +608,7 @@
           if (p.x > w + 8) p.x = -8;
           if (p.x < -8) p.x = w + 8;
         }
-        ctx.fillStyle = isLight ? `rgba(51, 82, 118, ${p.alpha * 0.55})` : `rgba(255, 255, 255, ${p.alpha})`;
+        ctx.fillStyle = isLight ? `rgba(74, 78, 84, ${p.alpha * 0.5})` : `rgba(255, 255, 255, ${Math.min(0.95, p.alpha + 0.08)})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -603,7 +621,7 @@
             p.y = Math.random() * h;
           }
         }
-        ctx.fillStyle = isLight ? `rgba(146, 98, 42, ${p.alpha})` : `rgba(253, 230, 178, ${p.alpha})`;
+        ctx.fillStyle = isLight ? `rgba(143, 102, 52, ${p.alpha * 0.65})` : `rgba(246, 224, 178, ${Math.min(0.85, p.alpha + 0.12)})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -612,7 +630,7 @@
           p.x += p.vx * step;
           if (p.x - p.rx > w) p.x = -p.rx;
         }
-        ctx.fillStyle = isLight ? `rgba(180, 130, 62, ${p.alpha * 0.7})` : `rgba(245, 214, 152, ${p.alpha})`;
+        ctx.fillStyle = isLight ? `rgba(166, 128, 76, ${p.alpha * 0.4})` : `rgba(232, 204, 152, ${p.alpha * 0.85})`;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -622,22 +640,22 @@
           if (p.vx > 0 && p.x - p.rx > w + 40) p.x = -p.rx - 20;
           if (p.vx < 0 && p.x + p.rx < -40) p.x = w + p.rx + 20;
         }
-        ctx.fillStyle = isLight ? `rgba(255, 255, 255, ${p.alpha + 0.25})` : `rgba(226, 232, 240, ${p.alpha})`;
+        ctx.fillStyle = isLight ? `rgba(255, 255, 255, ${Math.min(0.5, p.alpha + 0.2)})` : `rgba(240, 240, 236, ${Math.min(0.45, p.alpha + 0.08)})`;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'wind') {
         if (!REDUCED_MOTION) {
           p.x += p.vx * step;
-          p.phase += 0.04 * step;
+          p.phase += 0.035 * step;
           if (p.x - p.len > w + 40) {
             p.x = -p.len - 20;
             p.y = 14 + Math.random() * (h - 28);
           }
         }
         ctx.save();
-        ctx.strokeStyle = isLight ? `rgba(30, 58, 95, ${p.alpha})` : `rgba(241, 245, 249, ${p.alpha})`;
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = isLight ? `rgba(58, 62, 68, ${p.alpha * 0.65})` : `rgba(244, 245, 246, ${Math.min(0.8, p.alpha + 0.15)})`;
+        ctx.lineWidth = 1.35;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
@@ -653,38 +671,36 @@
         ctx.restore();
       } else if (p.kind === 'star') {
         if (!REDUCED_MOTION) p.phase += p.speed * step;
-        const a = 0.25 + (Math.sin(p.phase) * 0.5 + 0.5) * 0.65;
-        ctx.fillStyle = isLight ? `rgba(30, 58, 95, ${a * 0.45})` : `rgba(248, 250, 252, ${a})`;
+        const a = 0.28 + (Math.sin(p.phase) * 0.5 + 0.5) * 0.62;
+        ctx.fillStyle = isLight ? `rgba(52, 56, 62, ${a * 0.45})` : `rgba(250, 249, 244, ${a})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // 5. Thunder / Typhoon lightning flash & bolt
+    // 5. Thunder / Typhoon lightning bolt
     if (sceneType === 'thunder' || sceneType === 'typhoon') {
       if (!REDUCED_MOTION) {
         if (now >= state.nextLightningAt) {
-          state.lightningAlpha = 1;
+          state.lightningAlpha = 0.9;
           state.bolt = buildLightningBolt(w, h);
-          state.nextLightningAt = now + 2600 + Math.random() * 3400;
+          state.nextLightningAt = now + 2900 + Math.random() * 3600;
         } else if (state.lightningAlpha > 0) {
-          state.lightningAlpha = Math.max(0, state.lightningAlpha - 0.055 * step);
+          state.lightningAlpha = Math.max(0, state.lightningAlpha - 0.05 * step);
         }
       } else if (!state.bolt) {
         state.bolt = buildLightningBolt(w, h);
-        state.lightningAlpha = 0.75;
+        state.lightningAlpha = 0.7;
       }
 
       if (state.lightningAlpha > 0.02 && state.bolt) {
-        ctx.fillStyle = `rgba(224, 242, 254, ${state.lightningAlpha * 0.22})`;
+        ctx.fillStyle = `rgba(246, 245, 241, ${state.lightningAlpha * 0.16})`;
         ctx.fillRect(0, 0, w, h);
 
         ctx.save();
-        ctx.strokeStyle = `rgba(254, 249, 195, ${state.lightningAlpha})`;
-        ctx.lineWidth = 2.4;
-        ctx.shadowColor = 'rgba(186, 230, 253, 0.95)';
-        ctx.shadowBlur = 12;
+        ctx.strokeStyle = `rgba(254, 246, 212, ${state.lightningAlpha})`;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         state.bolt.forEach((pt, idx) => {
           if (idx === 0) ctx.moveTo(pt.x, pt.y);

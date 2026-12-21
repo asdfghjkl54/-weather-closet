@@ -1,6 +1,6 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
-// icon-color: blue; icon-glyph: tshirt;
+// icon-color: deep-gray; icon-glyph: tshirt;
 
 /* ============================================================================
  * 몇도룩 · 날씨 연동 비주얼 코디 위젯 (iOS Scriptable)
@@ -913,48 +913,65 @@ async function resolveGarmentImage(item) {
 function getThemeColors(themeParam, weatherTheme) {
   if (themeParam === "light") {
     return {
-      grad: [new Color("#f8fafc"), new Color("#e2e8f0")],
-      text: new Color("#0f172a"),
-      muted: new Color("#475569"),
-      pillBg: new Color("#0f172a", 0.08),
-      tileBg: new Color("#0f172a", 0.06),
-      stageBg: new Color("#ffffff", 0.95)
+      grad: [new Color("#f6f5f1"), new Color("#eae7df")],
+      text: new Color("#1c1d1f"),
+      muted: new Color("#5b5e63"),
+      pillBg: new Color("#1c1d1f", 0.08),
+      pillWarnBg: new Color("#a65337", 0.14),
+      pillWarnText: new Color("#8c442c"),
+      pillOkBg: new Color("#2e5e4e", 0.13),
+      pillOkText: new Color("#23493c"),
+      tileBg: new Color("#ffffff", 0.82),
+      tileLeadBg: new Color("#ffffff", 0.92),
+      stageBg: new Color("#f6f5f1", 0.96)
     };
   }
   if (themeParam === "dark") {
     return {
-      grad: [new Color("#141922"), new Color("#1f2733")],
-      text: new Color("#f8fafc"),
-      muted: new Color("#94a3b8"),
-      pillBg: new Color("#ffffff", 0.14),
+      grad: [new Color("#181a1d"), new Color("#24272c")],
+      text: new Color("#f8f7f4"),
+      muted: new Color("#b5b8bc"),
+      pillBg: new Color("#121417", 0.62),
+      pillWarnBg: new Color("#a65337", 0.92),
+      pillWarnText: new Color("#ffffff"),
+      pillOkBg: new Color("#2e5e4e", 0.88),
+      pillOkText: new Color("#ffffff"),
       tileBg: new Color("#ffffff", 0.09),
-      stageBg: new Color("#f5f3ee", 0.94)
+      tileLeadBg: new Color("#ffffff", 0.14),
+      stageBg: new Color("#f6f5f1", 0.95)
     };
   }
   const palettes = {
-    sunny: [new Color("#275d8c"), new Color("#1a3c5c")],
-    rain: [new Color("#2d3743"), new Color("#1b222a")],
-    snow: [new Color("#475569"), new Color("#334155")],
-    cloudy: [new Color("#2d4154"), new Color("#1b2733")]
+    sunny: [new Color("#33433f"), new Color("#52665f")],
+    rain: [new Color("#222830"), new Color("#37404a")],
+    snow: [new Color("#38404a"), new Color("#57626e")],
+    cloudy: [new Color("#363d44"), new Color("#525b63")]
   };
   return {
     grad: palettes[weatherTheme] || palettes.cloudy,
-    text: new Color("#f8fafc"),
-    muted: new Color("#e2e8f0", 0.8),
-    pillBg: new Color("#ffffff", 0.16),
-    tileBg: new Color("#ffffff", 0.11),
-    stageBg: new Color("#f5f3ee", 0.94)
+    text: new Color("#faf9f6"),
+    muted: new Color("#f6f5f1", 0.78),
+    pillBg: new Color("#121417", 0.54),
+    pillWarnBg: new Color("#a65337", 0.92),
+    pillWarnText: new Color("#ffffff"),
+    pillOkBg: new Color("#2e5e4e", 0.86),
+    pillOkText: new Color("#ffffff"),
+    tileBg: new Color("#121417", 0.34),
+    tileLeadBg: new Color("#121417", 0.44),
+    stageBg: new Color("#f6f5f1", 0.96)
   };
 }
 
-function addPill(stack, text, colors, fontSize) {
+function addPill(stack, text, colors, fontSize, tone) {
   const pill = stack.addStack();
-  pill.backgroundColor = colors.pillBg;
-  pill.cornerRadius = 7;
+  pill.backgroundColor =
+    tone === "warn" ? colors.pillWarnBg : tone === "ok" ? colors.pillOkBg : colors.pillBg;
+  pill.cornerRadius = 5;
   pill.setPadding(2.5, 6.5, 2.5, 6.5);
   const t = pill.addText(text);
   t.font = Font.semiboldSystemFont(fontSize || 10);
-  t.textColor = colors.text;
+  t.textColor =
+    tone === "warn" ? colors.pillWarnText : tone === "ok" ? colors.pillOkText : colors.text;
   t.lineLimit = 1;
 }
 
@@ -963,28 +980,30 @@ function addVisualTile(parent, item, visual, colors, opts) {
   tile.layoutVertically();
   tile.centerAlignContent();
   tile.backgroundColor = colors.tileBg;
-  tile.cornerRadius = opts.cornerRadius || 10;
+  tile.cornerRadius = opts.cornerRadius || 8;
   tile.setPadding(opts.padV || 5, opts.padH || 4, opts.padV || 5, opts.padH || 4);
   tile.spacing = opts.spacing || 3;
   if (opts.tileWidth) tile.size = new Size(opts.tileWidth, opts.tileHeight || 0);
 
   const stage = tile.addStack();
   stage.backgroundColor = colors.stageBg;
-  stage.cornerRadius = 8;
+  stage.cornerRadius = 6;
   stage.centerAlignContent();
   const stagePad = (visual.isPhoto && !visual.isCutout) ? 0 : 3;
   stage.setPadding(stagePad, stagePad, stagePad, stagePad);
-  stage.size = new Size(opts.imgSize + stagePad * 2, opts.imgSize + stagePad * 2);
+  const imgW = opts.imgSize;
+  const imgH = opts.imgHeight || opts.imgSize;
+  stage.size = new Size(imgW + stagePad * 2, imgH + stagePad * 2);
 
   const imgEl = stage.addImage(visual.image);
-  imgEl.imageSize = new Size(opts.imgSize, opts.imgSize);
-  imgEl.cornerRadius = (visual.isPhoto && !visual.isCutout) ? 8 : 4;
+  imgEl.imageSize = new Size(imgW, imgH);
+  imgEl.cornerRadius = (visual.isPhoto && !visual.isCutout) ? 6 : 4;
   if (visual.isPhoto && !visual.isCutout) imgEl.applyFillingContentMode();
   else imgEl.applyFittingContentMode();
 
   if (opts.showCategory) {
     const catT = tile.addText(CATEGORY_LABEL[item.category] || "");
-    catT.font = Font.mediumSystemFont(9);
+    catT.font = Font.mediumSystemFont(8.5);
     catT.textColor = colors.muted;
     catT.lineLimit = 1;
   }
@@ -994,6 +1013,52 @@ function addVisualTile(parent, item, visual, colors, opts) {
   labelT.textColor = colors.text;
   labelT.lineLimit = 1;
   labelT.minimumScaleFactor = 0.8;
+}
+
+function addLeadHorizontalTile(parent, item, visual, colors) {
+  const card = parent.addStack();
+  card.layoutHorizontally();
+  card.centerAlignContent();
+  card.backgroundColor = colors.tileLeadBg;
+  card.cornerRadius = 9;
+  card.setPadding(7, 9, 7, 9);
+  card.spacing = 10;
+
+  const stage = card.addStack();
+  stage.backgroundColor = colors.stageBg;
+  stage.cornerRadius = 6;
+  stage.centerAlignContent();
+  const stagePad = (visual.isPhoto && !visual.isCutout) ? 0 : 4;
+  stage.setPadding(stagePad, stagePad, stagePad, stagePad);
+  stage.size = new Size(64, 70);
+
+  const imgEl = stage.addImage(visual.image);
+  imgEl.imageSize = new Size(64 - stagePad * 2, 70 - stagePad * 2);
+  imgEl.cornerRadius = (visual.isPhoto && !visual.isCutout) ? 6 : 4;
+  if (visual.isPhoto && !visual.isCutout) imgEl.applyFillingContentMode();
+  else imgEl.applyFittingContentMode();
+
+  const meta = card.addStack();
+  meta.layoutVertically();
+  meta.spacing = 2.5;
+  const colorLabel = (COLOR_META[item.color] && COLOR_META[item.color].label) || item.color || "";
+  const catT = meta.addText(`${CATEGORY_LABEL[item.category] || "메인"} · ${colorLabel}`);
+  catT.font = Font.semiboldSystemFont(9.5);
+  catT.textColor = colors.muted;
+  catT.lineLimit = 1;
+
+  const nameT = meta.addText(item.name);
+  nameT.font = Font.boldSystemFont(13);
+  nameT.textColor = colors.text;
+  nameT.lineLimit = 1;
+  nameT.minimumScaleFactor = 0.85;
+
+  const specT = meta.addText(`적정 ${item.minTemp}~${item.maxTemp}°C · ${item.style || "데일리"}${item.rainOk === false ? " · 비 주의" : ""}`);
+  specT.font = Font.mediumSystemFont(9.5);
+  specT.textColor = colors.muted;
+  specT.lineLimit = 1;
+
+  card.addSpacer();
 }
 
 function computeAstronomy(lat, lon) {
@@ -1106,50 +1171,50 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
 
   const skyPairs = isLight
     ? {
-        thunder: ["#cbd5e1", "#94a3b8"],
-        rain: ["#dce5ee", "#b9c9d8"],
-        sleet: ["#dae4ef", "#b8cadb"],
-        blizzard: ["#dbe6f2", "#bccddf"],
-        snow: ["#e2ebf5", "#cbd8e6"],
-        dust: ["#efe3ce", "#d9c5a0"],
-        fog: ["#e8edf2", "#cfd7df"],
-        cloudy: ["#e6ecf2", "#cfd9e3"],
-        "clear-night": ["#dce4f2", "#c0cde3"],
-        dawn: ["#f6dfd2", "#d7e2f2"],
-        dusk: ["#eed8cf", "#c6d1e8"],
-        sunny: ["#e3f0fb", "#c5dff4"]
+        thunder: ["#e0ded8", "#cbc8c0"],
+        rain: ["#eae8e2", "#d9d6ce"],
+        sleet: ["#eae9e5", "#d9d7d1"],
+        blizzard: ["#eeeeea", "#dfdfda"],
+        snow: ["#f3f2ee", "#e6e4de"],
+        dust: ["#f2eadc", "#e2d4bc"],
+        fog: ["#f0efe9", "#e2e0d9"],
+        cloudy: ["#eeece6", "#e0ddd5"],
+        "clear-night": ["#e5e4df", "#d7d5ce"],
+        dawn: ["#f4eee6", "#eaded2"],
+        dusk: ["#f1ebe5", "#e5d8ce"],
+        sunny: ["#f7f6f1", "#ece9e1"]
       }
     : themeParam === "dark"
       ? {
-          thunder: ["#0e131d", "#1c2436"],
-          rain: ["#111924", "#1f2c3c"],
-          sleet: ["#152030", "#26384d"],
-          blizzard: ["#172538", "#2a3e58"],
-          snow: ["#162030", "#253449"],
-          dust: ["#292219", "#3d3222"],
-          fog: ["#1f2833", "#364352"],
-          cloudy: ["#171e29", "#273242"],
-          "clear-night": ["#0b1324", "#182642"],
-          dawn: ["#1d243b", "#4d3230"],
-          dusk: ["#191f38", "#4a2b34"],
-          sunny: ["#132338", "#1e3857"]
+          thunder: ["#131518", "#22252a"],
+          rain: ["#17191c", "#26292e"],
+          sleet: ["#1a1d21", "#2a2e33"],
+          blizzard: ["#1d2024", "#2c3036"],
+          snow: ["#1c1f23", "#2b2f35"],
+          dust: ["#25211a", "#352f24"],
+          fog: ["#202225", "#303338"],
+          cloudy: ["#1c1e21", "#2a2d32"],
+          "clear-night": ["#121418", "#202329"],
+          dawn: ["#232022", "#3b2f2c"],
+          dusk: ["#211e22", "#3a2c2a"],
+          sunny: ["#1a1c1f", "#282b30"]
         }
       : {
-          thunder: ["#141b29", "#273144"],
-          rain: isNight ? ["#131d2b", "#233346"] : ["#233244", "#374a5f"],
-          sleet: isNight ? ["#18263a", "#2b4059"] : ["#304660", "#516a87"],
-          blizzard: isNight ? ["#1b2b42", "#314969"] : ["#334b68", "#5c7899"],
-          snow: isNight ? ["#1e2d42", "#354b66"] : ["#3b506b", "#5d7491"],
-          dust: isNight ? ["#3b3022", "#594833"] : ["#6e593d", "#927954"],
-          fog: isNight ? ["#253140", "#3d4d5e"] : ["#5b6c7d", "#8697a8"],
-          cloudy: isNight ? ["#192536", "#2c3d52"] : ["#3f5368", "#5c7288"],
-          "clear-night": ["#0f1c36", "#1e345c"],
-          dawn: ["#344a72", "#c87e58"],
-          dusk: ["#24335e", "#b9644d"],
-          sunny: ["#25639a", "#4b8bc4"]
+          thunder: ["#13161b", "#262b33"],
+          rain: isNight ? ["#161a20", "#262c35"] : ["#222830", "#37404a"],
+          sleet: isNight ? ["#1a2028", "#2c3440"] : ["#2d3540", "#485360"],
+          blizzard: isNight ? ["#1e242c", "#313a46"] : ["#323a44", "#505a66"],
+          snow: isNight ? ["#1f252d", "#333c48"] : ["#38404a", "#57626e"],
+          dust: isNight ? ["#2e261b", "#473a29"] : ["#4e402c", "#766143"],
+          fog: isNight ? ["#252a30", "#3a4047"] : ["#495057", "#6c757c"],
+          cloudy: isNight ? ["#1b2027", "#2d343e"] : ["#363d44", "#525b63"],
+          "clear-night": ["#11141b", "#242a37"],
+          dawn: ["#2a262c", "#9e6c54"],
+          dusk: ["#242029", "#9c5d45"],
+          sunny: ["#33433f", "#52665f"]
         };
 
-  const [topHex, botHex] = skyPairs[scene] || ["#25639a", "#4b8bc4"];
+  const [topHex, botHex] = skyPairs[scene] || ["#33433f", "#52665f"];
   const dc = new DrawContext();
   dc.size = new Size(W, H);
   dc.opaque = true;
@@ -1253,7 +1318,7 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
       p.move(new Point(x, y));
       p.addLine(new Point(x - len * 0.28, y + len));
       dc.addPath(p);
-      dc.setStrokeColor(new Color(isLight ? "#1e3a5f" : "#dbeafe", 0.22 + rand() * 0.36));
+      dc.setStrokeColor(new Color(isLight ? "#3a3e44" : "#f2f4f6", 0.28 + rand() * 0.4));
       dc.setLineWidth(1.8 + rand() * 1.4);
       dc.strokePath();
     }
@@ -1267,32 +1332,32 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
         [bx - 2, H * 0.51],
         [bx - 34, H * 0.72]
       ];
-      // Glow stroke
+      // Warm ivory subtle glow
       const gp = new Path();
       gp.move(new Point(pts[0][0], pts[0][1]));
       for (let i = 1; i < pts.length; i++) gp.addLine(new Point(pts[i][0], pts[i][1]));
       dc.addPath(gp);
-      dc.setStrokeColor(new Color("#7dd3fc", 0.42));
-      dc.setLineWidth(11);
+      dc.setStrokeColor(new Color("#f4e8c8", 0.32));
+      dc.setLineWidth(9);
       dc.strokePath();
       // Core bolt
       const cp = new Path();
       cp.move(new Point(pts[0][0], pts[0][1]));
       for (let i = 1; i < pts.length; i++) cp.addLine(new Point(pts[i][0], pts[i][1]));
       dc.addPath(cp);
-      dc.setStrokeColor(new Color("#fef9c3", 0.96));
-      dc.setLineWidth(3.6);
+      dc.setStrokeColor(new Color("#fef6d4", 0.94));
+      dc.setLineWidth(3.2);
       dc.strokePath();
     }
   } else if (scene === "snow" || scene === "blizzard" || scene === "sleet") {
     // Bottom snowdrift curve
-    dc.setFillColor(new Color("#ffffff", isLight ? 0.55 : 0.14));
+    dc.setFillColor(new Color("#f6f5f1", isLight ? 0.5 : 0.16));
     dc.fillEllipse(new Rect(-W * 0.1, H - 46, W * 0.75, 90));
     dc.fillEllipse(new Rect(W * 0.45, H - 38, W * 0.7, 82));
     const flakeCount = scene === "blizzard" ? 95 : scene === "sleet" ? 40 : 65;
     for (let i = 0; i < flakeCount; i++) {
       const r = 3 + rand() * 7;
-      dc.setFillColor(new Color(isLight ? "#335276" : "#ffffff", isLight ? 0.22 + rand() * 0.3 : 0.35 + rand() * 0.55));
+      dc.setFillColor(new Color(isLight ? "#4d5054" : "#ffffff", isLight ? 0.22 + rand() * 0.28 : 0.4 + rand() * 0.52));
       dc.fillEllipse(new Rect(rand() * W, rand() * H, r, r));
     }
     if (scene === "sleet") {
@@ -1303,7 +1368,7 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
         p.move(new Point(x, y));
         p.addLine(new Point(x - 5, y + 18));
         dc.addPath(p);
-        dc.setStrokeColor(new Color(isLight ? "#1e3a5f" : "#dbeafe", 0.32));
+        dc.setStrokeColor(new Color(isLight ? "#3a3e44" : "#f2f4f6", 0.34));
         dc.setLineWidth(1.5);
         dc.strokePath();
       }
@@ -1375,8 +1440,8 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
     const pills = top.addStack();
     pills.layoutVertically();
     pills.spacing = 3;
-    addPill(pills, `${rec.umbrella.icon}${rec.umbrella.needed ? "우산" : "맑음"}`, colors, 9);
-    addPill(pills, `${rec.mask.icon}${rec.mask.gradeText}`, colors, 9);
+    addPill(pills, rec.umbrella.needed ? "우산 챙김" : info.label, colors, 9, rec.umbrella.needed ? "warn" : "neutral");
+    addPill(pills, `공기 ${rec.mask.gradeText}`, colors, 9, rec.mask.needed ? "warn" : "ok");
 
     w.addSpacer(6);
     const row = w.addStack();
@@ -1384,7 +1449,8 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
     row.spacing = 6;
     for (let i = 0; i < visibleItems.length; i++) {
       addVisualTile(row, visibleItems[i], visuals[i], colors, {
-        imgSize: 38,
+        imgSize: 36,
+        imgHeight: 42,
         fontSize: 9,
         tileWidth: 62,
         padV: 4,
@@ -1420,26 +1486,30 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
     const right = header.addStack();
     right.layoutVertically();
     right.spacing = 3;
+    const umbAlert = weather.cycloneAlert || !!rainAnom || rec.umbrella.needed;
     const umbText = weather.cycloneAlert
-      ? `🌀 열대성 저기압 경보`
+      ? "열대성 저기압 경보"
       : rainAnom
-        ? `⚠️ 이상·비 ${rainAnom.nowProb}%`
-        : `${rec.umbrella.icon} ${rec.umbrella.short}`;
-    addPill(right, umbText, colors, 9.5);
-    const secondPill = !rec.mask.needed && (weather.uvIndexMax || 0) >= 6
-      ? `☀️ UV ${weather.uvIndexMax} 자외선 주의`
-      : `${rec.mask.icon} ${rec.mask.short}`;
-    addPill(right, secondPill, colors, 9.5);
+        ? `이상 · 비 ${rainAnom.nowProb}%`
+        : rec.umbrella.short;
+    addPill(right, umbText, colors, 9.5, umbAlert ? "warn" : "neutral");
+    const uvHigh = !rec.mask.needed && (weather.uvIndexMax || 0) >= 6;
+    const secondPill = uvHigh
+      ? `UV ${weather.uvIndexMax} 자외선 주의`
+      : rec.mask.short;
+    addPill(right, secondPill, colors, 9.5, (rec.mask.needed || uvHigh) ? "warn" : "ok");
 
     w.addSpacer(7);
     const row = w.addStack();
     row.layoutHorizontally();
     row.spacing = 6;
     const tileW = visibleItems.length <= 3 ? 96 : 72;
-    const imgS = visibleItems.length <= 3 ? 46 : 42;
+    const imgS = visibleItems.length <= 3 ? 44 : 40;
+    const imgH = visibleItems.length <= 3 ? 50 : 46;
     for (let i = 0; i < visibleItems.length; i++) {
       addVisualTile(row, visibleItems[i], visuals[i], colors, {
         imgSize: imgS,
+        imgHeight: imgH,
         fontSize: 9.5,
         tileWidth: tileW,
         padV: 5,
@@ -1449,7 +1519,7 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
     return w;
   }
 
-  // Large (4x4): 2x2 Visual Lookbook Grid
+  // Large (4x4): Asymmetric Editorial Lookbook (Full-width Lead Garment + Compact 3-Col Rack)
   const header = w.addStack();
   header.layoutHorizontally();
   header.topAlignContent();
@@ -1457,7 +1527,7 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
   const left = header.addStack();
   left.layoutVertically();
   const titleT = left.addText(`${weather.city} · ${rec.targetStyle}룩`);
-  titleT.font = Font.boldSystemFont(12.5);
+  titleT.font = Font.semiboldSystemFont(12);
   titleT.textColor = colors.muted;
 
   const tempLine = left.addStack();
@@ -1471,7 +1541,7 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
   feelsT.font = Font.mediumSystemFont(12);
   feelsT.textColor = colors.muted;
 
-  const subT = left.addText(`최저 ${Math.round(weather.minTemp)}° / 최고 ${Math.round(weather.maxTemp)}° · ${info.icon} ${info.label}`);
+  const subT = left.addText(`최저 ${Math.round(weather.minTemp)}° / 최고 ${Math.round(weather.maxTemp)}° · ${info.label}`);
   subT.font = Font.mediumSystemFont(11);
   subT.textColor = colors.muted;
 
@@ -1479,31 +1549,35 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
   const right = header.addStack();
   right.layoutVertically();
   right.spacing = 4;
-  const umbLarge = rainAnom ? `⚠️ 이상: 비 급변 (${rainAnom.prevProb}%→${rainAnom.nowProb}%)` : `${rec.umbrella.icon} ${rec.umbrella.title}`;
-  addPill(right, umbLarge, colors, 10);
-  addPill(right, `${rec.mask.icon} ${rec.mask.title}`, colors, 10);
+  const umbLarge = rainAnom ? `이상 · 비 급변 (${rainAnom.prevProb}%→${rainAnom.nowProb}%)` : rec.umbrella.title;
+  addPill(right, umbLarge, colors, 10, (rainAnom || rec.umbrella.needed) ? "warn" : "neutral");
+  addPill(right, rec.mask.title, colors, 10, rec.mask.needed ? "warn" : "ok");
 
   w.addSpacer(10);
-  const grid = w.addStack();
-  grid.layoutVertically();
-  grid.spacing = 8;
 
-  for (let r = 0; r < 2; r++) {
-    const rowItems = visibleItems.slice(r * 2, r * 2 + 2);
-    if (!rowItems.length) continue;
-    const rowStack = grid.addStack();
-    rowStack.layoutHorizontally();
-    rowStack.spacing = 8;
-    for (let c = 0; c < rowItems.length; c++) {
-      const idx = r * 2 + c;
-      addVisualTile(rowStack, visibleItems[idx], visuals[idx], colors, {
-        imgSize: 60,
-        fontSize: 11,
-        tileWidth: 148,
-        padV: 7,
-        padH: 8,
-        showCategory: true
-      });
+  if (visibleItems.length > 0) {
+    // 1st Piece: Lead horizontal feature card
+    addLeadHorizontalTile(w, visibleItems[0], visuals[0], colors);
+    w.addSpacer(8);
+
+    // Supporting Pieces (2nd..4th): Compact 3-column horizontal rack
+    const subItems = visibleItems.slice(1, 4);
+    if (subItems.length > 0) {
+      const subRow = w.addStack();
+      subRow.layoutHorizontally();
+      subRow.spacing = 7;
+      const subTileW = subItems.length === 2 ? 148 : 96;
+      for (let i = 0; i < subItems.length; i++) {
+        addVisualTile(subRow, subItems[i], visuals[i + 1], colors, {
+          imgSize: 50,
+          imgHeight: 58,
+          fontSize: 10,
+          tileWidth: subTileW,
+          padV: 6,
+          padH: 6,
+          showCategory: true
+        });
+      }
     }
   }
 

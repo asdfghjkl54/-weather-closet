@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f5f3ee" />
+  <meta name="theme-color" content="#f6f5f1" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -12,8 +12,8 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>몇도룩 — 날씨 연동 비주얼 코디 및 아이폰 위젯</title>
-  <link rel="stylesheet" href="css/font.css?v=26" />
-  <link rel="stylesheet" href="css/styles.css?v=26" />
+  <link rel="stylesheet" href="css/font.css?v=28" />
+  <link rel="stylesheet" href="css/styles.css?v=28" />
 </head>
 <body>
   <main class="ts-switchboard">
@@ -55,7 +55,7 @@
             <span id="scopeCity" class="hero-city">서울</span>
             <span id="heroWeatherBadge" class="hero-pill">--</span>
             <span id="heroAnomalyPill" class="hero-pill anomaly" hidden>이상 · 갑작스런 비 예보</span>
-            <span id="heroCyclonePill" class="hero-pill anomaly" hidden>🌀 열대성 저기압 경보</span>
+            <span id="heroCyclonePill" class="hero-pill anomaly" hidden>열대성 저기압 경보</span>
           </div>
           <div class="hero-temp-row">
             <span id="scopeTemp" class="hero-temp">--°C</span>
@@ -147,14 +147,14 @@
             <div class="action-row">
               <button id="wearTodayBtn" type="button" class="ts-button">오늘 이 코디 입기</button>
               <button id="shuffleOutfitBtn" type="button" class="ts-button secondary">다른 조합 보기</button>
-              <button id="favComboBtn" type="button" class="ts-button secondary sm" title="현재 조합을 최애 코디로 즐겨찾기">☆ 최애 코디</button>
+              <button id="favComboBtn" type="button" class="ts-button secondary sm" title="현재 조합을 최애 코디로 즐겨찾기">최애 코디</button>
               <button id="blockComboBtn" type="button" class="ts-button danger sm" title="이 조합은 앞으로 추천하지 않기">이 조합 금지</button>
             </div>
-            <p id="generalTipText" style="margin:0.85rem 0 0; font-size:0.84rem; color:var(--ink-muted);"></p>
+            <p id="generalTipText" class="general-tip-line"></p>
 
             <div id="favoritesSection" class="saved-combos-box" hidden>
               <div class="section-subhead" style="margin-bottom:0.45rem;">
-                <h3>★ 내 최애 코디</h3>
+                <h3>내 최애 코디</h3>
                 <span id="favoritesCountText" class="section-submeta">0개</span>
               </div>
               <div id="favoritesList" class="saved-combos-list"></div>
@@ -166,7 +166,10 @@
                 <h3>시간대별 코디 · 레이어드 타임라인</h3>
                 <div class="commute-head-actions">
                   <button id="resetTimelineSlotBtn" type="button" class="link-action-btn" hidden>현재 시각으로</button>
-                  <button id="toggleCommuteEditBtn" type="button" class="link-action-btn" title="내 출퇴근·외출 시간 변경">⏱ 시간 설정</button>
+                  <button id="toggleCommuteEditBtn" type="button" class="link-action-btn" title="내 출퇴근·외출 시간 변경">
+                    <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    시간 설정
+                  </button>
                 </div>
               </div>
               <div id="commuteHoursEditor" class="commute-hours-editor" hidden>
@@ -195,9 +198,18 @@
                 <span id="wearFeedbackStatus" class="feedback-learn-meta">버튼을 누르면 옷 적정 기온과 민감도가 자동 보정됩니다.</span>
               </div>
               <div class="feedback-btn-row" role="group" aria-label="오늘 코디 체감 피드백">
-                <button type="button" class="feedback-chip is-cold" data-fb="cold">🥶 좀 추웠어요</button>
-                <button type="button" class="feedback-chip is-ok" data-fb="just-right">👌 딱 좋았어요</button>
-                <button type="button" class="feedback-chip is-hot" data-fb="hot">🥵 좀 더웠어요</button>
+                <button type="button" class="feedback-chip is-cold" data-fb="cold">
+                  <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg>
+                  좀 추웠어요
+                </button>
+                <button type="button" class="feedback-chip is-ok" data-fb="just-right">
+                  <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+                  딱 좋았어요
+                </button>
+                <button type="button" class="feedback-chip is-hot" data-fb="hot">
+                  <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+                  좀 더웠어요
+                </button>
               </div>
             </div>
           </div>
@@ -215,7 +227,10 @@
             <!-- Tropical Cyclone 5-Day Watch (Typhoon / Hurricane / Cyclone / Willy-Willy) -->
             <div id="cycloneAlertCard" class="cyclone-card state-ok" aria-live="polite">
               <div class="cyclone-head">
-                <span class="cyclone-title">🌀 열대성 저기압 사전 감시 (태풍 · 허리케인 · 사이클론 · 윌리윌리)</span>
+                <span class="cyclone-title">
+                  <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M12 3a9 9 0 0 1 7.8 4.5M12 21a9 9 0 0 1 -7.8 -4.5"/></svg>
+                  열대성 저기압 사전 감시 (태풍 · 허리케인 · 사이클론)
+                </span>
                 <span id="cycloneBadge" class="cyclone-badge">확인 중</span>
               </div>
               <div id="cycloneHeadline" class="cyclone-headline">5일 기압·돌풍·폭우 데이터를 확인하는 중입니다.</div>
@@ -240,7 +255,10 @@
             <div id="uvIndexCard" class="uv-card state-ok" aria-live="polite">
               <div class="uv-top">
                 <div class="uv-title-group">
-                  <span class="uv-label">☀️ 자외선 지수 (UV Index)</span>
+                  <span class="uv-label">
+                    <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+                    자외선 지수 (UV)
+                  </span>
                   <span id="uvGradeBadge" class="uv-badge">--</span>
                 </div>
                 <div id="uvMetricText" class="uv-metric">현재 -- · 오늘 최고 --</div>
@@ -341,9 +359,9 @@
             <div class="closet-toolbar">
               <div id="closetReconcile" class="reconcile-line" style="margin:0;">전체 0벌</div>
               <div class="closet-quick-tools">
-                <button id="autoArchiveOffSeasonBtn" type="button" class="ghost-btn sm-tool" title="현재 계절과 맞지 않는 옷을 한 번에 계절 보관함으로 숨김">📦 비시즌 자동 보관</button>
+                <button id="autoArchiveOffSeasonBtn" type="button" class="ghost-btn sm-tool" title="현재 계절과 맞지 않는 옷을 한 번에 계절 보관함으로 숨김">비시즌 자동 보관</button>
                 <button id="unarchiveAllBtn" type="button" class="ghost-btn sm-tool" hidden>보관함 모두 꺼내기</button>
-                <button id="clearSamplesBtn" type="button" class="ghost-btn sm-tool is-danger-ghost" hidden>🧹 샘플 옷 일괄 정리</button>
+                <button id="clearSamplesBtn" type="button" class="ghost-btn sm-tool is-danger-ghost" hidden>샘플 옷 일괄 정리</button>
               </div>
             </div>
             <div id="closetGrid" class="closet-list"></div>
@@ -360,7 +378,7 @@
 
                 <div class="ai-autofill-box" style="margin-bottom:0.85rem;">
                   <div class="ai-autofill-head">
-                    <span class="ai-autofill-title">✨ 쇼핑몰 화면·사진·링크로 바로 분석</span>
+                    <span class="ai-autofill-title">쇼핑몰 화면·사진·링크로 바로 분석</span>
                     <label for="shopPhotoInput" class="ts-button sm" style="margin:0; cursor:pointer;">사진·캡처 올리기</label>
                     <input id="shopPhotoInput" type="file" accept="image/*" hidden />
                   </div>
@@ -369,7 +387,7 @@
                     <button id="shopAiAnalyzeBtn" type="button" class="ts-button secondary sm">AI 채우기</button>
                   </div>
                   <div class="action-row" style="margin-top:0.45rem;">
-                    <button id="shopPastePhotoBtn" type="button" class="ts-button secondary sm">📋 클립보드 이미지 붙여넣기</button>
+                    <button id="shopPastePhotoBtn" type="button" class="ts-button secondary sm">클립보드 이미지 붙여넣기</button>
                     <button id="shopClearPhotoBtn" type="button" class="ghost-btn sm-tool" hidden>사진 지우기</button>
                   </div>
                   <div id="shopAiStatus" class="ai-auto-status">캡처 이미지나 쇼핑몰 링크를 넣거나, 아래 조건을 직접 고르면 내 옷장 궁합을 바로 계산합니다.</div>
@@ -448,7 +466,9 @@
 
               <div id="shopTestOutput" class="shop-result-card">
                 <div class="shop-empty-state">
-                  <div style="font-size:1.5rem; margin-bottom:0.35rem;">🛍️</div>
+                  <div class="shop-empty-icon" aria-hidden="true">
+                    <svg class="mono-icon" style="width:28px;height:28px;" viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+                  </div>
                   <div style="font-weight:630; color:var(--ink); margin-bottom:0.25rem;">사기 전에 내 옷장 궁합부터 체크하세요</div>
                   <div style="font-size:0.82rem; color:var(--ink-muted); line-height:1.5;">
                     이미 비슷한 옷이 있는지 중복도를 확인하고,<br />
@@ -554,9 +574,9 @@
                 <button type="button" class="seg-btn" data-size="large" aria-pressed="false">Large 4×4</button>
               </div>
               <div class="seg-group" id="widgetThemeGroup" role="group" aria-label="위젯 테마">
-                <button type="button" class="seg-btn" data-theme="auto" aria-pressed="true"><span class="theme-swatch" style="background:#275d8c;"></span>날씨 자동</button>
-                <button type="button" class="seg-btn" data-theme="dark" aria-pressed="false"><span class="theme-swatch" style="background:#171c24;"></span>다크</button>
-                <button type="button" class="seg-btn" data-theme="light" aria-pressed="false"><span class="theme-swatch" style="background:#f7f5f0;"></span>라이트</button>
+                <button type="button" class="seg-btn" data-theme="auto" aria-pressed="true"><span class="theme-swatch" style="background:#454b52;"></span>날씨 자동</button>
+                <button type="button" class="seg-btn" data-theme="dark" aria-pressed="false"><span class="theme-swatch" style="background:#181a1d;"></span>다크</button>
+                <button type="button" class="seg-btn" data-theme="light" aria-pressed="false"><span class="theme-swatch" style="background:#f6f5f1;"></span>라이트</button>
               </div>
             </div>
           </div>
@@ -645,7 +665,7 @@
             </div>
 
             <details class="privacy-note-box" style="margin-top:0.7rem;">
-              <summary class="privacy-note-title" style="cursor:pointer; margin:0;">🔔 매일 아침 7시 아이폰 잠금화면 자동 브리핑 설정 (1분)</summary>
+              <summary class="privacy-note-title" style="cursor:pointer; margin:0;">매일 아침 7시 아이폰 잠금화면 자동 브리핑 설정 (1분)</summary>
               <ol class="steps-ol" style="margin-top:0.55rem; font-size:0.79rem;">
                 <li>아이폰 기본 <strong>단축어</strong> 앱 → 하단 <strong>자동화</strong> → 우측 상단 <strong>+</strong> → <strong>특정 시간</strong> 선택.</li>
                 <li>시간을 <strong>오전 7:00</strong>, 반복 <strong>매일</strong>, <strong>즉시 실행</strong> 선택 후 다음.</li>
@@ -739,7 +759,7 @@
         <!-- AI Smart Auto-Fill Box (Photo / Care Tag / SKU / Mall URL) -->
         <div class="ai-autofill-box">
           <div class="ai-autofill-head">
-            <span class="ai-autofill-title">✨ AI 스마트 자동 등록</span>
+            <span class="ai-autofill-title">AI 스마트 자동 등록</span>
             <label for="aiScanPhotoInput" id="aiScanPhotoBtn" class="ts-button sm" style="margin:0; cursor:pointer;">사진·택 찍어 자동 입력</label>
             <input id="aiScanPhotoInput" type="file" accept="image/*" hidden />
           </div>
@@ -758,8 +778,8 @@
             <div class="action-row" style="margin-top:0.5rem;">
               <label for="itemPhotoInput" class="ts-button secondary sm" style="margin:0; cursor:pointer;">사진 촬영 / 선택</label>
               <input id="itemPhotoInput" type="file" accept="image/*" hidden />
-              <button type="button" id="pasteClipboardPhotoBtn" class="ts-button secondary sm" title="아이폰 사진 앱에서 옷을 길게 눌러 복사한 누끼 스티커나 PC 클립보드 이미지 붙여넣기">📋 누끼 사진 붙여넣기</button>
-              <button type="button" id="aiAnalyzeCurrentPhotoBtn" class="ts-button secondary sm" style="display:none;">✨ 사진 AI 분석</button>
+              <button type="button" id="pasteClipboardPhotoBtn" class="ts-button secondary sm" title="아이폰 사진 앱에서 옷을 길게 눌러 복사한 누끼 스티커나 PC 클립보드 이미지 붙여넣기">누끼 사진 붙여넣기</button>
+              <button type="button" id="aiAnalyzeCurrentPhotoBtn" class="ts-button secondary sm" style="display:none;">사진 AI 분석</button>
               <button type="button" id="removePhotoBtn" class="ts-button danger sm" style="display:none;">사진 제거</button>
             </div>
           </div>
@@ -768,7 +788,7 @@
         <div class="form-group">
           <div class="field-label-row">
             <label for="itemName" style="margin:0;">옷 이름</label>
-            <button id="aiFillFromNameBtn" type="button" class="link-action-btn" title="입력한 이름으로 적정 기온·색상·실루엣 자동 반영">✨ 이름으로 기온·색상 AI 자동 반영</button>
+            <button id="aiFillFromNameBtn" type="button" class="link-action-btn" title="입력한 이름으로 적정 기온·색상·실루엣 자동 반영">이름으로 기온·색상 AI 자동 반영</button>
           </div>
           <input id="itemName" class="field-input" style="width:100%;" type="text" required placeholder="예: 네이비 울코트" />
         </div>
@@ -921,12 +941,12 @@
 
   <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
 
-  <script src="js/outfit-engine.js?v=26"></script>
-  <script src="js/astronomy.js?v=26"></script>
-  <script src="js/weather-providers.js?v=26"></script>
-  <script src="js/weather-scene.js?v=26"></script>
-  <script src="js/garment-illustrations.js?v=26"></script>
-  <script src="js/cloud-sync.js?v=26"></script>
-  <script src="js/app.js?v=26"></script>
+  <script src="js/outfit-engine.js?v=28"></script>
+  <script src="js/astronomy.js?v=28"></script>
+  <script src="js/weather-providers.js?v=28"></script>
+  <script src="js/weather-scene.js?v=28"></script>
+  <script src="js/garment-illustrations.js?v=28"></script>
+  <script src="js/cloud-sync.js?v=28"></script>
+  <script src="js/app.js?v=28"></script>
 </body>
 </html>

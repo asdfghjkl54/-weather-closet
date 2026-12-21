@@ -691,7 +691,7 @@
       const cyc = Providers && Providers.evaluateTropicalCyclone ? Providers.evaluateTropicalCyclone({ ...currentWeather, lat, lon }) : null;
       if (cyc && (cyc.status === 'danger' || cyc.status === 'watch')) {
         $('heroCyclonePill').hidden = false;
-        $('heroCyclonePill').textContent = `🌀 ${cyc.badge}`;
+        $('heroCyclonePill').textContent = cyc.badge;
       } else {
         $('heroCyclonePill').hidden = true;
       }
@@ -710,10 +710,10 @@
     }
     if (astro && $('heroAstroLine')) {
       $('heroAstroLine').textContent =
-        `일출 ${astro.sun.sunriseText} · 일몰 ${astro.sun.sunsetText} · ${astro.moon.icon} ${astro.moon.name} ${astro.moon.illumination}%`;
+        `일출 ${astro.sun.sunriseText} · 일몰 ${astro.sun.sunsetText} · ${astro.moon.name} ${astro.moon.illumination}%`;
     }
     if (Scene && $('heroWeatherCanvas')) {
-      Scene.mount($('heroWeatherCanvas'), { ...currentWeather, lat, lon }, 'auto');
+      Scene.mount($('heroWeatherCanvas'), { ...currentWeather, lat, lon }, 'editorial');
     }
   }
 
@@ -788,7 +788,7 @@
     const sunPct = Math.round(a.sun.daylightProgress * 100);
     card.innerHTML = `
       <div class="astro-col">
-        <div class="astro-title">☀️ 태양 위치 · ${a.sun.isUp ? `고도 ${a.sun.altitudeDeg}°` : '지평선 아래'}</div>
+        <div class="astro-title">태양 위치 · ${a.sun.isUp ? `고도 ${a.sun.altitudeDeg}°` : '지평선 아래'}</div>
         <div class="astro-val">일출 ${a.sun.sunriseText} · 일몰 ${a.sun.sunsetText}</div>
         <div class="astro-val">방위 ${Math.round(a.sun.azimuthDeg)}° · 낮 진행 ${sunPct}%</div>
         <div class="sun-progress-bar"><div class="sun-progress-fill" style="width:${sunPct}%;"></div></div>
@@ -970,14 +970,14 @@
       const sig = combo.signature || Engine.buildComboSignature(combo);
       const isFav = (wardrobe.favorites || []).some((f) => f.signature === sig);
       favBtn.classList.toggle('is-fav', isFav);
-      favBtn.textContent = isFav ? '★ 최애 저장됨' : '☆ 최애 코디';
+      favBtn.textContent = isFav ? '최애 저장됨' : '최애 코디';
     }
     if (blockBtn) blockBtn.disabled = false;
 
     const activeSlot = activeTimelineSlotId ? lastTimelineSlots.find((s) => s.id === activeTimelineSlotId) : null;
     const slotPrefix = activeSlot ? `[${activeSlot.label} ${activeSlot.timeLabel} 기준 미리보기] ` : '';
     $('outfitReason').textContent = pinnedFavoriteCombo
-      ? `★ 내 최애 코디 적용 중 · ${combo.reason || '저장된 즐겨찾기 조합'}`
+      ? `내 최애 코디 적용 중 · ${combo.reason || '저장된 즐겨찾기 조합'}`
       : `${slotPrefix}${combo.reason} (추천 조합 ${comboIndex + 1} / ${rec.combos.length})`;
 
     const slotOrder = [
@@ -988,27 +988,32 @@
       { key: 'acc', label: '소품' }
     ];
 
-    listEl.innerHTML = slotOrder
-      .filter((s) => combo[s.key])
-      .map((s) => {
+    const activePieces = slotOrder.filter((s) => combo[s.key]);
+    listEl.innerHTML = activePieces
+      .map((s, idx) => {
         const item = combo[s.key];
         const catMeta = Engine.CATEGORY_META[item.category] || { label: s.label };
-        const colorMeta = Engine.COLOR_META[item.color] || { label: item.color, hex: '#475569' };
+        const colorMeta = Engine.COLOR_META[item.color] || { label: item.color, hex: '#57606a' };
         const patKey = Engine.detectPattern ? Engine.detectPattern(item) : 'solid';
         const patSuffix = patKey !== 'solid' && Engine.PATTERN_META?.[patKey] ? ` · ${Engine.PATTERN_META[patKey].label}` : '';
         const hasPhoto = !!Visuals.getItemVisualSrc(item);
         const visualMarkup = Visuals.renderItemVisualHtml(item);
+        const isLead = idx === 0 && activePieces.length >= 2;
+        const rainText = item.rainOk === false ? '비 오는 날 주의' : '강수 대응 가능';
 
         return `
-          <article class="lookbook-card">
+          <article class="lookbook-card ${isLead ? 'is-lead' : 'is-sub'}">
             <div class="lookbook-stage ${hasPhoto ? 'has-photo' : ''}">
-              <span class="lookbook-cat-tag">${catMeta.label}</span>
-              <span class="lookbook-color-dot" style="background:${colorMeta.hex};" title="${colorMeta.label}"></span>
               ${visualMarkup}
             </div>
             <div class="lookbook-caption">
+              <div class="lookbook-kicker">
+                <span class="lookbook-cat-tag">${catMeta.label}</span>
+                <span class="lookbook-color-dot" style="background:${colorMeta.hex};" title="${colorMeta.label}"></span>
+                <span class="lookbook-color-name">${colorMeta.label}${patSuffix}</span>
+              </div>
               <div class="lookbook-name">${escapeHtml(item.name)}</div>
-              <div class="lookbook-meta">${colorMeta.label}${patSuffix} · ${item.minTemp}~${item.maxTemp}°C</div>
+              <div class="lookbook-meta">${item.minTemp}~${item.maxTemp}°C${item.style ? ` · ${escapeHtml(item.style)}` : ''}${isLead ? ` · ${rainText}` : ''}</div>
             </div>
           </article>
         `;
@@ -1046,7 +1051,13 @@
       const badge = $('uvGradeBadge');
       if (badge) {
         badge.textContent = `${uv.ref} · ${uv.label}`;
-        badge.style.background = uv.color;
+        const quietUvColor =
+          uv.level === 'bad'
+            ? '#A63636'
+            : uv.level === 'warn'
+              ? '#A65337'
+              : '#2E5E4E';
+        badge.style.background = quietUvColor;
       }
       if ($('uvMetricText')) {
         $('uvMetricText').textContent = `현재 UV ${uv.current} · 오늘 최고 UV ${uv.max} (${String(uv.peakHour).padStart(2, '0')}시경)`;
@@ -1058,6 +1069,21 @@
         $('uvAdviceText').textContent = uv.advice;
       }
     }
+  }
+
+  function getEssentialSvg(id) {
+    const icons = {
+      umbrella: '<path d="M12 3v1M4 13a8 8 0 0 1 16 0H4zM12 13v6a2 2 0 0 1-4 0"/>',
+      mask: '<rect x="5" y="9" width="14" height="8" rx="3"/><path d="M5 11.5c-2 0-2.5 3.5 0 3.5M19 11.5c2 0 2.5 3.5 0 3.5M9 13h6"/>',
+      uv: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+      wind: '<path d="M3 8h11a2.5 2.5 0 1 0-2.5-2.5M3 12h15a2.5 2.5 0 1 1-2.5 2.5M3 16h8"/>',
+      cold: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/>',
+      heat: '<path d="M12 3v10a3 3 0 1 0 4 2.8V5a2 2 0 0 0-4-2z"/>',
+      dry: '<path d="M12 3.5C8.5 8 6.5 11 6.5 14a5.5 5.5 0 0 0 11 0c0-3-2-6-5.5-10.5z"/>',
+      light: '<path d="M5 13l4 4L19 7"/>'
+    };
+    const path = icons[id] || icons.light;
+    return `<svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
   }
 
   function renderEssentialsStrip() {
@@ -1073,7 +1099,7 @@
       .map(
         (item) => `
         <div class="essential-chip state-${item.level}">
-          <span class="essential-icon" aria-hidden="true">${item.icon}</span>
+          <span class="essential-icon" aria-hidden="true">${getEssentialSvg(item.id)}</span>
           <div class="essential-body">
             <div class="essential-label">${escapeHtml(item.label)}</div>
             <div class="essential-detail">${escapeHtml(item.detail)}</div>
@@ -1116,12 +1142,12 @@
     const unarchiveBtn = $('unarchiveAllBtn');
     if (unarchiveBtn) {
       unarchiveBtn.hidden = archivedCount === 0;
-      unarchiveBtn.textContent = `📤 보관함 모두 꺼내기 (${archivedCount})`;
+      unarchiveBtn.textContent = `보관함 모두 꺼내기 (${archivedCount})`;
     }
     const clearSamplesBtn = $('clearSamplesBtn');
     if (clearSamplesBtn) {
       clearSamplesBtn.hidden = sampleCount === 0;
-      clearSamplesBtn.textContent = `🧹 샘플 옷 ${sampleCount}벌 정리`;
+      clearSamplesBtn.textContent = `샘플 옷 ${sampleCount}벌 정리`;
     }
 
     const filtered = wardrobe.items.filter((item) => {
