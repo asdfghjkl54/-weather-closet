@@ -81,11 +81,15 @@
         <label for="scenarioSelect">날씨 조건</label>
         <select id="scenarioSelect" class="field-select">
           <option value="live">실시간 날씨</option>
+          <option value="sunset">시뮬레이션: 일몰 · 노을빛</option>
+          <option value="clearNight">시뮬레이션: 맑은 밤 · 별빛</option>
+          <option value="fog">시뮬레이션: 안개 · 실안개</option>
+          <option value="windy">시뮬레이션: 강풍 · 바람결</option>
           <option value="suddenRain">시뮬레이션: 갑작스런 비 예보 (이상)</option>
-          <option value="snow">시뮬레이션: 눈 오는 날 (-2°C)</option>
+          <option value="snow">시뮬레이션: 눈 · 눈보라 (-2°C)</option>
           <option value="rain">시뮬레이션: 비 오는 날 (85%)</option>
-          <option value="thunder">시뮬레이션: 천둥번개·소나기</option>
-          <option value="dust">시뮬레이션: 미세먼지·황사 최악</option>
+          <option value="thunder">시뮬레이션: 천둥번개 · 호우</option>
+          <option value="dust">시뮬레이션: 미세먼지 · 황사 최악</option>
           <option value="cold">시뮬레이션: 한파 (-6°C)</option>
           <option value="spring">시뮬레이션: 일교차 큰 봄</option>
           <option value="heat">시뮬레이션: 폭염 (33°C)</option>
@@ -144,20 +148,6 @@
               <button id="favComboBtn" type="button" class="ts-button secondary sm" title="현재 조합을 최애 코디로 즐겨찾기">☆ 최애 코디</button>
               <button id="blockComboBtn" type="button" class="ts-button danger sm" title="이 조합은 앞으로 추천하지 않기">이 조합 금지</button>
             </div>
-
-            <!-- Temperature Feedback Auto-Learning Bar -->
-            <div id="wearFeedbackBox" class="feedback-learn-box">
-              <div class="feedback-learn-head">
-                <span class="feedback-learn-title">오늘 코디 체감 피드백 (자동 온도 학습)</span>
-                <span id="wearFeedbackStatus" class="feedback-learn-meta">버튼을 누르면 옷 적정 기온과 민감도가 자동 보정됩니다.</span>
-              </div>
-              <div class="feedback-btn-row" role="group" aria-label="오늘 코디 체감 피드백">
-                <button type="button" class="feedback-chip is-cold" data-fb="cold">🥶 좀 추웠어요</button>
-                <button type="button" class="feedback-chip is-ok" data-fb="just-right">👌 딱 좋았어요</button>
-                <button type="button" class="feedback-chip is-hot" data-fb="hot">🥵 좀 더웠어요</button>
-              </div>
-            </div>
-
             <p id="generalTipText" style="margin:0.85rem 0 0; font-size:0.84rem; color:var(--ink-muted);"></p>
 
             <div id="favoritesSection" class="saved-combos-box" hidden>
@@ -168,14 +158,45 @@
               <div id="favoritesList" class="saved-combos-list"></div>
             </div>
 
-            <!-- Commute Time-Slot Layering Timeline (08h / 14h / 19h) -->
+            <!-- Commute Time-Slot Layering Timeline (Customizable Hours) -->
             <div id="commuteTimelineBox" class="commute-timeline-box">
               <div class="section-subhead" style="margin-bottom:0.45rem;">
                 <h3>시간대별 코디 · 레이어드 타임라인</h3>
-                <button id="resetTimelineSlotBtn" type="button" class="link-action-btn" hidden>현재 시각으로 돌아가기</button>
+                <div class="commute-head-actions">
+                  <button id="resetTimelineSlotBtn" type="button" class="link-action-btn" hidden>현재 시각으로</button>
+                  <button id="toggleCommuteEditBtn" type="button" class="link-action-btn" title="내 출퇴근·외출 시간 변경">⏱ 시간 설정</button>
+                </div>
+              </div>
+              <div id="commuteHoursEditor" class="commute-hours-editor" hidden>
+                <div class="commute-hour-field">
+                  <label for="commuteMorningHour">출근</label>
+                  <select id="commuteMorningHour" class="field-select sm-select"></select>
+                </div>
+                <div class="commute-hour-field">
+                  <label for="commuteNoonHour">낮·외출</label>
+                  <select id="commuteNoonHour" class="field-select sm-select"></select>
+                </div>
+                <div class="commute-hour-field">
+                  <label for="commuteEveningHour">퇴근</label>
+                  <select id="commuteEveningHour" class="field-select sm-select"></select>
+                </div>
+                <button id="saveCommuteHoursBtn" type="button" class="ts-button sm">저장</button>
               </div>
               <div id="commuteTimelineGrid" class="commute-grid"></div>
               <p id="commuteTimelineSummary" class="commute-summary">시간별 기온 변화를 계산하는 중입니다.</p>
+            </div>
+
+            <!-- Temperature Feedback Auto-Learning Bar (Below Commute Timeline) -->
+            <div id="wearFeedbackBox" class="feedback-learn-box">
+              <div class="feedback-learn-head">
+                <span class="feedback-learn-title">오늘 코디 체감 피드백 (자동 온도 학습)</span>
+                <span id="wearFeedbackStatus" class="feedback-learn-meta">버튼을 누르면 옷 적정 기온과 민감도가 자동 보정됩니다.</span>
+              </div>
+              <div class="feedback-btn-row" role="group" aria-label="오늘 코디 체감 피드백">
+                <button type="button" class="feedback-chip is-cold" data-fb="cold">🥶 좀 추웠어요</button>
+                <button type="button" class="feedback-chip is-ok" data-fb="just-right">👌 딱 좋았어요</button>
+                <button type="button" class="feedback-chip is-hot" data-fb="hot">🥵 좀 더웠어요</button>
+              </div>
             </div>
           </div>
 

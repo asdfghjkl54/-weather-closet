@@ -606,6 +606,26 @@
     syncSettingsUI();
   }
 
+  function populateCommuteHourSelects() {
+    const ids = ['commuteMorningHour', 'commuteNoonHour', 'commuteEveningHour'];
+    const opts = Array.from({ length: 24 }, (_, h) => {
+      const label = `${String(h).padStart(2, '0')}:00`;
+      return `<option value="${h}">${label}</option>`;
+    }).join('');
+    ids.forEach((id) => {
+      const el = $(id);
+      if (el && el.options.length === 0) el.innerHTML = opts;
+    });
+    syncCommuteHourInputs();
+  }
+
+  function syncCommuteHourInputs() {
+    const ch = wardrobe.settings?.commuteHours || { morning: 8, noon: 14, evening: 19 };
+    if ($('commuteMorningHour')) $('commuteMorningHour').value = String(ch.morning ?? 8);
+    if ($('commuteNoonHour')) $('commuteNoonHour').value = String(ch.noon ?? 14);
+    if ($('commuteEveningHour')) $('commuteEveningHour').value = String(ch.evening ?? 19);
+  }
+
   function renderCommuteTimeline() {
     const grid = $('commuteTimelineGrid');
     const summaryEl = $('commuteTimelineSummary');
@@ -2584,6 +2604,30 @@
       renderAll();
     });
 
+    $('toggleCommuteEditBtn')?.addEventListener('click', () => {
+      const ed = $('commuteHoursEditor');
+      if (!ed) return;
+      syncCommuteHourInputs();
+      ed.hidden = !ed.hidden;
+    });
+
+    $('saveCommuteHoursBtn')?.addEventListener('click', () => {
+      const m = Number($('commuteMorningHour')?.value ?? 8);
+      const n = Number($('commuteNoonHour')?.value ?? 14);
+      const e = Number($('commuteEveningHour')?.value ?? 19);
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.commuteHours = {
+        morning: Number.isFinite(m) ? m : 8,
+        noon: Number.isFinite(n) ? n : 14,
+        evening: Number.isFinite(e) ? e : 19
+      };
+      activeTimelineSlotId = null;
+      if ($('commuteHoursEditor')) $('commuteHoursEditor').hidden = true;
+      saveWardrobe();
+      renderAll();
+      showToast(`출퇴근 시간을 ${String(m).padStart(2, '0')}시 · ${String(n).padStart(2, '0')}시 · ${String(e).padStart(2, '0')}시로 저장했습니다.`);
+    });
+
     // Personal fit tuning: sensitivity slider, innerwear, strict rain filter
     $('tempSensitivityRange')?.addEventListener('input', (e) => {
       const val = Number(e.target.value) || 0;
@@ -3655,6 +3699,7 @@
 
   buildColorPalette();
   buildShopColorPalette();
+  populateCommuteHourSelects();
   bindEvents();
   applyShareModeUI();
 

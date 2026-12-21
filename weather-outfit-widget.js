@@ -1063,10 +1063,13 @@ function resolveSceneType(weather, astro) {
   const pm10 = Number(weather.pm10 ?? 0);
   const aqi = Number(weather.usAqi ?? 0);
   if (code >= 95) return "thunder";
-  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return "snow";
-  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+  if (code === 66 || code === 67) return "sleet";
+  if (code === 75 || code === 85 || code === 86) return "blizzard";
+  if (code >= 71 && code <= 77) return "snow";
+  if ((code >= 51 && code <= 65) || (code >= 80 && code <= 82)) return "rain";
   if (dust >= 60 || pm10 >= 145 || aqi >= 150) return "dust";
-  if (code === 3 || code === 45 || code === 48) return "cloudy";
+  if (code === 45 || code === 48) return "fog";
+  if (code === 3) return "cloudy";
   if (astro && astro.skyPhase === "night") return "clear-night";
   if (astro && astro.skyPhase === "dawn") return "dawn";
   if (astro && astro.skyPhase === "dusk") return "dusk";
@@ -1097,8 +1100,11 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
     ? {
         thunder: ["#cbd5e1", "#94a3b8"],
         rain: ["#dce5ee", "#b9c9d8"],
+        sleet: ["#dae4ef", "#b8cadb"],
+        blizzard: ["#dbe6f2", "#bccddf"],
         snow: ["#e2ebf5", "#cbd8e6"],
         dust: ["#efe3ce", "#d9c5a0"],
+        fog: ["#e8edf2", "#cfd7df"],
         cloudy: ["#e6ecf2", "#cfd9e3"],
         "clear-night": ["#dce4f2", "#c0cde3"],
         dawn: ["#f6dfd2", "#d7e2f2"],
@@ -1109,8 +1115,11 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
       ? {
           thunder: ["#0e131d", "#1c2436"],
           rain: ["#111924", "#1f2c3c"],
+          sleet: ["#152030", "#26384d"],
+          blizzard: ["#172538", "#2a3e58"],
           snow: ["#162030", "#253449"],
           dust: ["#292219", "#3d3222"],
+          fog: ["#1f2833", "#364352"],
           cloudy: ["#171e29", "#273242"],
           "clear-night": ["#0b1324", "#182642"],
           dawn: ["#1d243b", "#4d3230"],
@@ -1120,8 +1129,11 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
       : {
           thunder: ["#141b29", "#273144"],
           rain: isNight ? ["#131d2b", "#233346"] : ["#233244", "#374a5f"],
+          sleet: isNight ? ["#18263a", "#2b4059"] : ["#304660", "#516a87"],
+          blizzard: isNight ? ["#1b2b42", "#314969"] : ["#334b68", "#5c7899"],
           snow: isNight ? ["#1e2d42", "#354b66"] : ["#3b506b", "#5d7491"],
           dust: isNight ? ["#3b3022", "#594833"] : ["#6e593d", "#927954"],
+          fog: isNight ? ["#253140", "#3d4d5e"] : ["#5b6c7d", "#8697a8"],
           cloudy: isNight ? ["#192536", "#2c3d52"] : ["#3f5368", "#5c7288"],
           "clear-night": ["#0f1c36", "#1e345c"],
           dawn: ["#344a72", "#c87e58"],
@@ -1157,7 +1169,7 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
   };
 
   // Draw real-time Sun at actual sky coordinates when above horizon
-  const isHeavy = scene === "thunder" || scene === "rain" || scene === "snow";
+  const isHeavy = ["thunder", "rain", "sleet", "blizzard", "snow", "fog"].includes(scene);
   if (astro.sun.isUp && !isHeavy) {
     const sx = astro.sun.x * W;
     const sy = astro.sun.y * H;
@@ -1204,6 +1216,11 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
     const cCol = new Color("#ffffff", isLight ? 0.5 : 0.16);
     drawCloud(W * 0.22, H * 0.22, 72, 26, cCol);
     drawCloud(W * 0.62, H * 0.34, 88, 28, new Color("#ffffff", isLight ? 0.4 : 0.12));
+  } else if (scene === "fog") {
+    for (let i = 0; i < 6; i++) {
+      dc.setFillColor(new Color("#e2e8f0", isLight ? 0.36 : 0.18));
+      dc.fillEllipse(new Rect(-60 + (i % 2) * 90, H * (0.12 + i * 0.15), W * 0.9, 44));
+    }
   } else if (scene === "cloudy") {
     for (let i = 0; i < 6; i++) {
       drawCloud(
@@ -1259,15 +1276,29 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
       dc.setLineWidth(3.6);
       dc.strokePath();
     }
-  } else if (scene === "snow") {
+  } else if (scene === "snow" || scene === "blizzard" || scene === "sleet") {
     // Bottom snowdrift curve
     dc.setFillColor(new Color("#ffffff", isLight ? 0.55 : 0.14));
     dc.fillEllipse(new Rect(-W * 0.1, H - 46, W * 0.75, 90));
     dc.fillEllipse(new Rect(W * 0.45, H - 38, W * 0.7, 82));
-    for (let i = 0; i < 65; i++) {
+    const flakeCount = scene === "blizzard" ? 95 : scene === "sleet" ? 40 : 65;
+    for (let i = 0; i < flakeCount; i++) {
       const r = 3 + rand() * 7;
       dc.setFillColor(new Color(isLight ? "#335276" : "#ffffff", isLight ? 0.22 + rand() * 0.3 : 0.35 + rand() * 0.55));
       dc.fillEllipse(new Rect(rand() * W, rand() * H, r, r));
+    }
+    if (scene === "sleet") {
+      for (let i = 0; i < 32; i++) {
+        const x = rand() * W;
+        const y = rand() * H;
+        const p = new Path();
+        p.move(new Point(x, y));
+        p.addLine(new Point(x - 5, y + 18));
+        dc.addPath(p);
+        dc.setStrokeColor(new Color(isLight ? "#1e3a5f" : "#dbeafe", 0.32));
+        dc.setLineWidth(1.5);
+        dc.strokePath();
+      }
     }
   } else if (scene === "dust") {
     for (let i = 0; i < 4; i++) {
@@ -1278,6 +1309,23 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
       const r = 2.5 + rand() * 4.5;
       dc.setFillColor(new Color(isLight ? "#92622a" : "#fde6b2", 0.2 + rand() * 0.35));
       dc.fillEllipse(new Rect(rand() * W, rand() * H, r, r));
+    }
+  }
+
+  // Sweeping breeze streaks when windy
+  if ((weather.windSpeed || 0) >= 15) {
+    const wc = (weather.windSpeed || 0) >= 25 ? 8 : 5;
+    for (let i = 0; i < wc; i++) {
+      const x = rand() * (W * 0.65);
+      const y = 30 + rand() * (H - 60);
+      const len = 85 + rand() * 90;
+      const wp = new Path();
+      wp.move(new Point(x, y));
+      wp.addCurve(new Point(x + len, y - 4), new Point(x + len * 0.35, y - 14), new Point(x + len * 0.7, y + 12));
+      dc.addPath(wp);
+      dc.setStrokeColor(new Color(isLight ? "#1e3a5f" : "#f1f5f9", 0.22));
+      dc.setLineWidth(2.2);
+      dc.strokePath();
     }
   }
 

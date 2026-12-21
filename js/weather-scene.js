@@ -22,7 +22,23 @@
     if (!global.WeatherAstronomy) return null;
     const lat = typeof weather?.lat === 'number' ? weather.lat : 37.5665;
     const lon = typeof weather?.lon === 'number' ? weather.lon : 126.9780;
-    return global.WeatherAstronomy.getAstronomySnapshot(lat, lon, new Date());
+    const snap = global.WeatherAstronomy.getAstronomySnapshot(lat, lon, new Date());
+    if (weather?.forceSkyPhase && snap) {
+      const forced = weather.forceSkyPhase;
+      return {
+        ...snap,
+        skyPhase: forced,
+        sun: forced === 'night'
+          ? { ...snap.sun, isUp: false }
+          : forced === 'dusk' || forced === 'dawn'
+            ? { ...snap.sun, isUp: true, x: forced === 'dusk' ? 0.82 : 0.18, y: 0.72 }
+            : snap.sun,
+        moon: forced === 'night'
+          ? { ...snap.moon, isUp: true, x: 0.78, y: 0.28 }
+          : snap.moon
+      };
+    }
+    return snap;
   }
 
   function resolveSceneType(weather, astro) {
@@ -32,111 +48,148 @@
     const pm10 = Number(weather.pm10 ?? 0);
     const aqi = Number(weather.usAqi ?? 0);
 
+    // 1. Thunder / Heavy Rain / Rain / Drizzle
     if (code >= 95) return 'thunder';
-    if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return 'snow';
-    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'rain';
+    if (code === 66 || code === 67) return 'sleet';
+    if (code === 75 || code === 85 || code === 86) return 'blizzard';
+    if (code >= 71 && code <= 77) return 'snow';
+    if (code === 65 || code === 82) return 'heavy-rain';
+    if (code >= 51 && code <= 57) return 'drizzle';
+    if ((code >= 61 && code <= 64) || (code >= 80 && code <= 81)) return 'rain';
+    // 2. Dust / Fog & Mist / Cloudy
     if (dust >= 60 || pm10 >= 145 || aqi >= 150) return 'dust';
-    if (code === 3 || code === 45 || code === 48) return 'cloudy';
+    if (code === 45 || code === 48) return 'fog';
+    if (code === 3) return 'cloudy';
 
-    const skyPhase = astro?.skyPhase || 'day';
+    // 3. Clear / Partly Cloudy / Sunrise & Sunset / Night
+    const skyPhase = weather.forceSkyPhase || astro?.skyPhase || 'day';
     if (skyPhase === 'night') return 'clear-night';
     if (skyPhase === 'dawn') return 'dawn';
     if (skyPhase === 'dusk') return 'dusk';
+    if (code === 1 || code === 2) return 'partly-cloudy';
     return code === 0 && (weather.temp ?? 15) >= 30 ? 'heat' : 'sunny';
   }
 
-  function getSkyGradientColors(sceneType, themeMode, skyPhase) {
+  function getSkyGradientStops(sceneType, themeMode, skyPhase) {
     if (themeMode === 'light') {
       const lightMap = {
         thunder: ['#cbd5e1', '#94a3b8'],
+        'heavy-rain': ['#cbd7e4', '#a3b6c9'],
         rain: ['#dce5ee', '#b9c9d8'],
+        drizzle: ['#e0e8f0', '#c4d2df'],
+        sleet: ['#dae4ef', '#b8cadb'],
+        blizzard: ['#dbe6f2', '#bccddf'],
         snow: ['#e2ebf5', '#cbd8e6'],
         dust: ['#efe3ce', '#d9c5a0'],
+        fog: ['#e8edf2', '#cfd7df'],
         cloudy: ['#e6ecf2', '#cfd9e3'],
+        'partly-cloudy': ['#dfedf9', '#c6dcf0'],
         'clear-night': ['#d8e2f3', '#b9c8e3'],
-        dawn: ['#f6dfd2', '#d7e2f2'],
-        dusk: ['#eed8cf', '#c6d1e8'],
+        dawn: ['#d4dff2', '#f1d6cb', '#f7dfd0'],
+        dusk: ['#c5cfe8', '#e5c6c4', '#f2d3b8'],
         heat: ['#fbf0dc', '#f2d9b1'],
-        sunny: ['#e3f0fb', '#c5dff4']
+        sunny: ['#dcedfc', '#badaf5']
       };
       return lightMap[sceneType] || ['#eef2f6', '#dbe3ec'];
     }
     if (themeMode === 'dark') {
       const darkMap = {
-        thunder: ['#0e131d', '#1c2436'],
+        thunder: ['#0c111b', '#1a2335'],
+        'heavy-rain': ['#0f1723', '#1c2a3c'],
         rain: ['#111924', '#1f2c3c'],
+        drizzle: ['#15202d', '#243447'],
+        sleet: ['#152030', '#26384d'],
+        blizzard: ['#172538', '#2a3e58'],
         snow: ['#162030', '#253449'],
         dust: ['#292219', '#3d3222'],
+        fog: ['#1f2833', '#364352'],
         cloudy: ['#171e29', '#273242'],
-        'clear-night': ['#0b1324', '#182642'],
-        dawn: ['#1d243b', '#4d3230'],
-        dusk: ['#191f38', '#4a2b34'],
+        'partly-cloudy': ['#15263d', '#233c5c'],
+        'clear-night': ['#081020', '#162747'],
+        dawn: ['#1d243b', '#3d2d3d', '#5d3b34'],
+        dusk: ['#171e38', '#3c2740', '#5e3236'],
         heat: ['#261c17', '#3b281c'],
         sunny: ['#132338', '#1e3857']
       };
       return darkMap[sceneType] || ['#141a24', '#212b38'];
     }
-    // Auto atmospheric skies (also darkens rain/snow/cloudy slightly at night!)
+    // Auto Apple Weather-inspired atmospheric skies (also darkens overcast/rain/snow at night)
     const isNight = skyPhase === 'night';
     const autoMap = {
-      thunder: ['#121826', '#242e42'],
+      thunder: ['#0f1624', '#1f2b40'],
+      'heavy-rain': isNight ? ['#0f1927', '#1d2d40'] : ['#1b2a3c', '#2e4157'],
       rain: isNight ? ['#131d2b', '#233346'] : ['#233244', '#374a5f'],
-      snow: isNight ? ['#1e2d42', '#354b66'] : ['#3b506b', '#5d7491'],
+      drizzle: isNight ? ['#172434', '#293b4f'] : ['#314459', '#4c6278'],
+      sleet: isNight ? ['#18263a', '#2b4059'] : ['#304660', '#516a87'],
+      blizzard: isNight ? ['#1b2b42', '#314969'] : ['#334b68', '#5c7899'],
+      snow: isNight ? ['#1e2d42', '#354b66'] : ['#3a516e', '#627d9c'],
       dust: isNight ? ['#3b3022', '#594833'] : ['#6e593d', '#927954'],
-      cloudy: isNight ? ['#192536', '#2c3d52'] : ['#3f5368', '#5c7288'],
-      'clear-night': ['#0d1830', '#1d335a'],
-      dawn: ['#344a72', '#c87e58'],
-      dusk: ['#24335e', '#b9644d'],
+      fog: isNight ? ['#253140', '#3d4d5e'] : ['#5b6c7d', '#8697a8'],
+      cloudy: isNight ? ['#192536', '#2c3d52'] : ['#3e5268', '#60778f'],
+      'partly-cloudy': ['#245f97', '#4e8ec4'],
+      'clear-night': ['#091328', '#15284c', '#1f3b69'],
+      dawn: ['#2a3f6b', '#7b5b7a', '#d78a61'],
+      dusk: ['#1e2d59', '#6c4569', '#cb6f53'],
       heat: ['#c77b2e', '#2e6ea6'],
-      sunny: ['#25639a', '#4b8bc4']
+      sunny: ['#1e66ac', '#4692d4']
     };
     return autoMap[sceneType] || ['#25639a', '#3d74a8'];
   }
 
-  function createParticles(sceneType, w, h, compact, skyPhase) {
+  function createParticles(sceneType, w, h, compact, skyPhase, windSpeed = 5) {
     const scale = compact ? 0.65 : 1;
     const list = [];
+    const wind = Math.max(0, Number(windSpeed ?? 5));
 
-    // Add background twinkling stars when night sky is visible
-    if (skyPhase === 'night' && sceneType !== 'thunder') {
-      const starCount = Math.round((sceneType === 'clear-night' ? 42 : 18) * scale);
+    // 1. Twinkling stars + occasional shooting star on night sky
+    if (skyPhase === 'night' && sceneType !== 'thunder' && sceneType !== 'heavy-rain' && sceneType !== 'fog') {
+      const starCount = Math.round((sceneType === 'clear-night' ? 48 : 20) * scale);
       for (let i = 0; i < starCount; i++) {
         list.push({
           kind: 'star',
           x: Math.random() * w,
-          y: Math.random() * (h * 0.72),
-          r: 0.7 + Math.random() * 1.35,
+          y: Math.random() * (h * 0.78),
+          r: 0.65 + Math.random() * 1.45,
           phase: Math.random() * Math.PI * 2,
-          speed: 0.02 + Math.random() * 0.035
+          speed: 0.02 + Math.random() * 0.04
         });
       }
     }
 
-    if (sceneType === 'rain' || sceneType === 'thunder') {
-      const count = Math.round((sceneType === 'thunder' ? 75 : 58) * scale);
+    // 2. Rain / Heavy Rain / Drizzle / Thunder / Sleet raindrops
+    if (['drizzle', 'rain', 'heavy-rain', 'thunder', 'sleet'].includes(sceneType)) {
+      const baseCount =
+        sceneType === 'thunder' || sceneType === 'heavy-rain' ? 84
+          : sceneType === 'drizzle' ? 44
+            : sceneType === 'sleet' ? 36
+              : 58;
+      const count = Math.round(baseCount * scale);
+      const speedMul = sceneType === 'drizzle' ? 0.55 : sceneType === 'heavy-rain' || sceneType === 'thunder' ? 1.25 : 1;
       for (let i = 0; i < count; i++) {
         const depth = 0.45 + Math.random() * 0.75;
         list.push({
           kind: 'drop',
           x: Math.random() * (w + 60) - 30,
           y: Math.random() * h,
-          len: (10 + Math.random() * 14) * depth,
-          vx: -(1.4 + Math.random() * 1.4) * depth,
-          vy: (8 + Math.random() * 6) * depth,
-          alpha: 0.25 + Math.random() * 0.45 * depth,
-          width: 0.8 + depth * 0.7
+          len: (sceneType === 'drizzle' ? 6 + Math.random() * 7 : 10 + Math.random() * 15) * depth,
+          vx: -(1.2 + Math.random() * 1.5 + wind * 0.04) * depth,
+          vy: (7.5 + Math.random() * 6) * depth * speedMul,
+          alpha: (sceneType === 'drizzle' ? 0.18 : 0.25) + Math.random() * 0.42 * depth,
+          width: (sceneType === 'drizzle' ? 0.6 : 0.8) + depth * 0.65
         });
       }
-      const splashes = Math.round(10 * scale);
-      for (let i = 0; i < splashes; i++) {
-        list.push({
-          kind: 'splash',
-          x: Math.random() * w,
-          y: h - 3 - Math.random() * 8,
-          r: Math.random() * 6,
-          maxR: 5 + Math.random() * 6,
-          speed: 0.16 + Math.random() * 0.15
-        });
+      if (sceneType !== 'drizzle') {
+        const splashes = Math.round((sceneType === 'heavy-rain' || sceneType === 'thunder' ? 15 : 10) * scale);
+        for (let i = 0; i < splashes; i++) {
+          list.push({
+            kind: 'splash',
+            x: Math.random() * w,
+            y: h - 3 - Math.random() * 8,
+            r: Math.random() * 6,
+            maxR: 5 + Math.random() * 6,
+            speed: 0.16 + Math.random() * 0.16
+          });
+        }
       }
       for (let i = 0; i < Math.round(6 * scale); i++) {
         list.push({
@@ -146,23 +199,27 @@
           rx: (42 + Math.random() * 54) * scale,
           ry: (16 + Math.random() * 18) * scale,
           vx: 0.14 + Math.random() * 0.18,
-          alpha: sceneType === 'thunder' ? 0.28 : 0.2
+          alpha: sceneType === 'thunder' || sceneType === 'heavy-rain' ? 0.3 : 0.2
         });
       }
-    } else if (sceneType === 'snow') {
-      const count = Math.round(64 * scale);
+    }
+
+    // 3. Snow / Blizzard / Sleet snowflakes
+    if (sceneType === 'snow' || sceneType === 'blizzard' || sceneType === 'sleet') {
+      const count = Math.round((sceneType === 'blizzard' ? 92 : sceneType === 'sleet' ? 38 : 64) * scale);
+      const isBliz = sceneType === 'blizzard';
       for (let i = 0; i < count; i++) {
         const depth = 0.4 + Math.random() * 0.9;
         list.push({
           kind: 'flake',
           x: Math.random() * w,
           y: Math.random() * h,
-          r: (1.3 + Math.random() * 2.5) * depth,
-          vy: (0.45 + Math.random() * 1.15) * depth,
-          vx: (Math.random() - 0.35) * 0.45,
+          r: (1.2 + Math.random() * 2.5) * depth,
+          vy: (isBliz ? 1.3 + Math.random() * 1.8 : 0.45 + Math.random() * 1.15) * depth,
+          vx: isBliz ? -(1.4 + Math.random() * 1.6) * depth : (Math.random() - 0.35) * 0.45 - wind * 0.02,
           phase: Math.random() * Math.PI * 2,
-          sway: 0.25 + Math.random() * 0.65,
-          alpha: 0.4 + Math.random() * 0.55
+          sway: isBliz ? 0.55 : 0.25 + Math.random() * 0.65,
+          alpha: 0.42 + Math.random() * 0.54
         });
       }
     } else if (sceneType === 'dust') {
@@ -189,28 +246,59 @@
           alpha: 0.14
         });
       }
-    } else if (sceneType === 'cloudy') {
-      for (let i = 0; i < Math.round(8 * scale); i++) {
+    } else if (sceneType === 'fog') {
+      // Drifting mist / low-visibility fog veil layers
+      for (let i = 0; i < Math.round(7 * scale); i++) {
+        list.push({
+          kind: 'fogband',
+          x: Math.random() * (w + 160) - 80,
+          y: (h * (i + 0.4)) / Math.max(4, Math.round(7 * scale)),
+          rx: (w * 0.38 + Math.random() * w * 0.25),
+          ry: (16 + Math.random() * 20) * scale,
+          vx: (i % 2 === 0 ? 1 : -1) * (0.12 + Math.random() * 0.14),
+          alpha: 0.18 + Math.random() * 0.16
+        });
+      }
+    } else if (sceneType === 'cloudy' || sceneType === 'partly-cloudy') {
+      const cCount = sceneType === 'cloudy' ? 9 : 6;
+      for (let i = 0; i < Math.round(cCount * scale); i++) {
         list.push({
           kind: 'cloud',
           x: Math.random() * (w + 140) - 70,
-          y: 12 + Math.random() * (h * 0.55),
-          rx: (46 + Math.random() * 64) * scale,
-          ry: (18 + Math.random() * 22) * scale,
-          vx: 0.12 + Math.random() * 0.2,
-          alpha: 0.16 + Math.random() * 0.14
+          y: 12 + Math.random() * (h * 0.58),
+          rx: (44 + Math.random() * 64) * scale,
+          ry: (17 + Math.random() * 22) * scale,
+          vx: (0.12 + Math.random() * 0.2) * (1 + wind * 0.025),
+          alpha: (sceneType === 'cloudy' ? 0.2 : 0.14) + Math.random() * 0.14
         });
       }
     } else if (sceneType === 'sunny' || sceneType === 'heat' || sceneType === 'dawn' || sceneType === 'dusk') {
-      for (let i = 0; i < Math.round(5 * scale); i++) {
+      for (let i = 0; i < Math.round(4 * scale); i++) {
         list.push({
           kind: 'cloud',
           x: Math.random() * (w + 120) - 60,
-          y: 18 + Math.random() * (h * 0.45),
-          rx: (40 + Math.random() * 52) * scale,
-          ry: (14 + Math.random() * 16) * scale,
-          vx: 0.1 + Math.random() * 0.15,
-          alpha: 0.16 + Math.random() * 0.12
+          y: 18 + Math.random() * (h * 0.42),
+          rx: (38 + Math.random() * 48) * scale,
+          ry: (13 + Math.random() * 15) * scale,
+          vx: (0.09 + Math.random() * 0.14) * (1 + wind * 0.02),
+          alpha: sceneType === 'sunny' ? 0.11 + Math.random() * 0.08 : 0.16 + Math.random() * 0.1
+        });
+      }
+    }
+
+    // 4. Sweeping wind streaks / breeze ribbons when windSpeed >= 15 km/h
+    if (wind >= 15) {
+      const windCount = Math.round((wind >= 25 ? 11 : 6) * scale);
+      for (let i = 0; i < windCount; i++) {
+        list.push({
+          kind: 'wind',
+          x: Math.random() * (w + 120) - 60,
+          y: 14 + Math.random() * (h - 28),
+          len: (45 + Math.random() * 68) * scale,
+          amp: 4 + Math.random() * 6,
+          vx: (1.6 + Math.random() * 1.8) * (wind / 18),
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.16 + Math.random() * 0.2
         });
       }
     }
@@ -344,7 +432,7 @@
       state.dpr = dpr;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
-      state.particles = createParticles(state.sceneType, w, h, w < 380, state.astro?.skyPhase);
+      state.particles = createParticles(state.sceneType, w, h, w < 380, state.astro?.skyPhase, state.weather?.windSpeed);
     }
   }
 
@@ -357,20 +445,21 @@
     }
 
     const { ctx, w, h, dpr, sceneType, themeMode, astro } = state;
-    const skyPhase = astro?.skyPhase || 'day';
+    const skyPhase = state.weather?.forceSkyPhase || astro?.skyPhase || 'day';
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // 1. Sky gradient
-    const [c1, c2] = getSkyGradientColors(sceneType, themeMode, skyPhase);
-    const grad = ctx.createLinearGradient(0, 0, w * 0.35, h);
-    grad.addColorStop(0, c1);
-    grad.addColorStop(1, c2);
+    // 1. Multi-stop atmospheric sky gradient
+    const stops = getSkyGradientStops(sceneType, themeMode, skyPhase);
+    const grad = ctx.createLinearGradient(0, 0, w * 0.28, h);
+    stops.forEach((col, i) => {
+      grad.addColorStop(stops.length === 1 ? 0 : i / (stops.length - 1), col);
+    });
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
     const isLight = themeMode === 'light';
-    const isHeavyCloud = sceneType === 'thunder' || sceneType === 'rain' || sceneType === 'snow';
+    const isHeavyCloud = ['thunder', 'heavy-rain', 'rain', 'drizzle', 'snow', 'blizzard', 'sleet', 'fog'].includes(sceneType);
 
     // 2. Subtle celestial arc (like Apple Weather sun/moon sky path) on wide hero banner
     if (astro && w >= 420 && !isHeavyCloud) {
@@ -410,8 +499,8 @@
       }
     }
 
-    if (sceneType === 'snow') {
-      ctx.fillStyle = isLight ? 'rgba(255,255,255,0.55)' : 'rgba(241, 245, 249, 0.14)';
+    if (sceneType === 'snow' || sceneType === 'blizzard' || sceneType === 'sleet') {
+      ctx.fillStyle = isLight ? 'rgba(255,255,255,0.55)' : 'rgba(241, 245, 249, 0.16)';
       ctx.beginPath();
       ctx.moveTo(0, h);
       ctx.quadraticCurveTo(w * 0.28, h - 16, w * 0.56, h - 7);
@@ -419,6 +508,15 @@
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fill();
+    }
+
+    // Soft atmospheric visibility veil for Fog / Mist
+    if (sceneType === 'fog') {
+      const fogWash = ctx.createLinearGradient(0, 0, 0, h);
+      fogWash.addColorStop(0, isLight ? 'rgba(255,255,255,0.22)' : 'rgba(226, 232, 240, 0.12)');
+      fogWash.addColorStop(1, isLight ? 'rgba(255,255,255,0.5)' : 'rgba(226, 232, 240, 0.34)');
+      ctx.fillStyle = fogWash;
+      ctx.fillRect(0, 0, w, h);
     }
 
     // 4. Weather particles
@@ -508,6 +606,41 @@
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'fogband') {
+        if (!REDUCED_MOTION) {
+          p.x += p.vx * step;
+          if (p.vx > 0 && p.x - p.rx > w + 40) p.x = -p.rx - 20;
+          if (p.vx < 0 && p.x + p.rx < -40) p.x = w + p.rx + 20;
+        }
+        ctx.fillStyle = isLight ? `rgba(255, 255, 255, ${p.alpha + 0.25})` : `rgba(226, 232, 240, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'wind') {
+        if (!REDUCED_MOTION) {
+          p.x += p.vx * step;
+          p.phase += 0.04 * step;
+          if (p.x - p.len > w + 40) {
+            p.x = -p.len - 20;
+            p.y = 14 + Math.random() * (h - 28);
+          }
+        }
+        ctx.save();
+        ctx.strokeStyle = isLight ? `rgba(30, 58, 95, ${p.alpha})` : `rgba(241, 245, 249, ${p.alpha})`;
+        ctx.lineWidth = 1.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.bezierCurveTo(
+          p.x + p.len * 0.35,
+          p.y - Math.sin(p.phase) * p.amp,
+          p.x + p.len * 0.7,
+          p.y + Math.cos(p.phase) * p.amp,
+          p.x + p.len,
+          p.y - 2
+        );
+        ctx.stroke();
+        ctx.restore();
       } else if (p.kind === 'star') {
         if (!REDUCED_MOTION) p.phase += p.speed * step;
         const a = 0.25 + (Math.sin(p.phase) * 0.5 + 0.5) * 0.65;
@@ -603,10 +736,12 @@
     const sceneType = resolveSceneType(weather, astro);
     const existing = scenes.get(canvas);
 
+    const windBucket = Number(weather?.windSpeed ?? 0) >= 25 ? 2 : Number(weather?.windSpeed ?? 0) >= 15 ? 1 : 0;
     if (
       existing &&
       existing.sceneType === sceneType &&
       existing.themeMode === themeMode &&
+      existing.windBucket === windBucket &&
       existing.astro?.skyPhase === astro?.skyPhase
     ) {
       existing.weather = weather;
@@ -622,6 +757,7 @@
       astro,
       astroUpdatedAt: performance.now(),
       sceneType,
+      windBucket,
       themeMode: themeMode || 'auto',
       w: 0,
       h: 0,

@@ -1065,16 +1065,30 @@
     };
   }
 
-  // Builds 3 commute time slots (출근 08시, 낮 14시, 퇴근 19시) + layering summary
+  // Builds 3 customizable commute time slots (default: 출근 08시, 낮 14시, 퇴근 19시) + layering summary
   function buildCommuteTimeline(weather, combo, settings) {
     const sens = Number(settings?.tempSensitivity ?? 0) || 0;
     const inner = settings?.wearInnerwear ? 2.5 : 0;
     const hours = Array.isArray(weather?.todayHours) ? weather.todayHours : [];
+    const ch = settings?.commuteHours || {};
+    const clampH = (v, fb) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 && n <= 23 ? Math.round(n) : fb;
+    };
+    const mHour = clampH(ch.morning, 8);
+    const nHour = clampH(ch.noon, 14);
+    const eHour = clampH(ch.evening, 19);
+    const fmtH = (h) => `${String(h).padStart(2, '0')}시`;
+    // Smooth diurnal fallback ratio (min around 05:00 -> 0.05, max around 14:30 -> 0.96)
+    const diurnalRatio = (h) => {
+      const rad = ((h - 5) / 24) * Math.PI * 2 - Math.PI / 2;
+      return Math.max(0.05, Math.min(0.98, 0.5 + 0.46 * Math.sin(rad)));
+    };
 
     const slotDefs = [
-      { id: 'morning', label: '출근', timeLabel: '08시', targetHour: 8, fallbackRatio: 0.15 },
-      { id: 'noon', label: '낮', timeLabel: '14시', targetHour: 14, fallbackRatio: 0.95 },
-      { id: 'evening', label: '퇴근', timeLabel: '19시', targetHour: 19, fallbackRatio: 0.35 }
+      { id: 'morning', label: '출근', timeLabel: fmtH(mHour), targetHour: mHour, fallbackRatio: diurnalRatio(mHour) },
+      { id: 'noon', label: '낮·외출', timeLabel: fmtH(nHour), targetHour: nHour, fallbackRatio: diurnalRatio(nHour) },
+      { id: 'evening', label: '퇴근', timeLabel: fmtH(eHour), targetHour: eHour, fallbackRatio: diurnalRatio(eHour) }
     ];
 
     const minT = weather?.minTemp ?? ((weather?.temp ?? 15) - 4);
@@ -1082,7 +1096,21 @@
     const feelsDiff = (weather?.feelsLike ?? weather?.temp ?? 15) - (weather?.temp ?? 15);
     const nowHour = new Date().getHours();
 
-    const slots = slotDefs.map((def) => {
+    const distTo = (h) => {
+      const d = Math.abs(nowHour - h);
+      return Math.min(d, 24 - d);
+    };
+    let currentSlotIdx = 0;
+    let bestDist = Infinity;
+    slotDefs.forEach((d, idx) => {
+      const dist = distTo(d.targetHour);
+      if (dist < bestDist) {
+        bestDist = dist;
+        currentSlotIdx = idx;
+      }
+    });
+
+    const slots = slotDefs.map((def, idx) => {
       const exact = hours.find((h) => h.hour === def.targetHour);
       let temp, feelsLike, precipProb, precipMm, weatherCode;
 
@@ -1131,10 +1159,7 @@
         layerTone = 'hot';
       }
 
-      const isCurrent =
-        (def.id === 'morning' && nowHour >= 5 && nowHour < 11) ||
-        (def.id === 'noon' && nowHour >= 11 && nowHour < 17) ||
-        (def.id === 'evening' && (nowHour >= 17 || nowHour < 5));
+      const isCurrent = idx === currentSlotIdx;
 
       return {
         ...def,
@@ -1151,13 +1176,15 @@
       };
     });
 
-    // Find first rain onset hour (07:00 ~ 23:00)
+    // Find first rain onset hour across user's commute window
     let rainStartHour = null;
+    const scanStart = Math.min(mHour, nHour, eHour);
+    const scanEnd = Math.max(mHour, nHour, eHour, 22);
     if (hours.length > 0) {
-      const firstRain = hours.find((h) => h.hour >= 7 && h.hour <= 23 && (h.precipProb >= 50 || h.precipMm >= 0.5 || h.weatherCode >= 51));
+      const firstRain = hours.find((h) => h.hour >= scanStart && h.hour <= scanEnd && (h.precipProb >= 50 || h.precipMm >= 0.5 || h.weatherCode >= 51));
       if (firstRain) rainStartHour = firstRain.hour;
     } else if (slots[2].isRainy && !slots[0].isRainy) {
-      rainStartHour = 18;
+      rainStartHour = Math.max(scanStart + 1, eHour - 1);
     }
 
     // Build concise 1-line commute layering summary
