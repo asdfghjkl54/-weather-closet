@@ -233,6 +233,7 @@
               <div class="seg-group" id="closetSubTabGroup" role="group" aria-label="옷장 보기 전환">
                 <button type="button" class="seg-btn" data-sub="list" aria-pressed="true">옷장 목록</button>
                 <button type="button" class="seg-btn" data-sub="report" aria-pressed="false">착용 캘린더 · 리포트</button>
+                <button type="button" class="seg-btn" data-sub="travel" aria-pressed="false">여행 짐 싸기</button>
               </div>
             </div>
             <button id="addItemBtn" type="button" class="ts-button sm">새 옷 추가</button>
@@ -294,6 +295,48 @@
                   </div>
                   <div id="unwornList" class="stats-list"></div>
                 </div>
+              </div>
+            </div>
+          </div>
+          <div id="closetTravelPane" hidden>
+            <form id="travelPlanForm" class="travel-controls">
+              <div class="form-group" style="margin:0;">
+                <label for="travelDestSelect">목적지 (내 지역 선택)</label>
+                <select id="travelDestSelect" class="field-select" style="width:100%;"></select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="travelDestSearch">또는 목적지 직접 검색 (예: 제주, 도쿄)</label>
+                <input id="travelDestSearch" class="field-input" style="width:100%;" type="text" placeholder="비워두면 왼쪽 선택 지역 사용" autocomplete="off" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="travelDaysSelect">일정</label>
+                <select id="travelDaysSelect" class="field-select" style="width:100%;">
+                  <option value="2">1박 2일 (2일)</option>
+                  <option value="3" selected>2박 3일 (3일)</option>
+                  <option value="4">3박 4일 (4일)</option>
+                  <option value="5">4박 5일 (5일)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="travelStyleSelect">스타일</label>
+                <select id="travelStyleSelect" class="field-select" style="width:100%;">
+                  <option value="casual" selected>캐주얼 (여행)</option>
+                  <option value="work">출근 (출장)</option>
+                  <option value="auto">자동</option>
+                </select>
+              </div>
+              <div class="travel-form-footer">
+                <label class="check-label">
+                  <input type="checkbox" id="travelMinLuggageChk" checked />
+                  짐 최소화 모드 (아우터·바지·신발 재활용 + 상의 매일 교체)
+                </label>
+                <button id="generateTravelBtn" type="submit" class="ts-button sm">현지 예보로 짐 싸기 생성</button>
+              </div>
+            </form>
+
+            <div id="travelPlanOutput" class="travel-output">
+              <div class="panel-warm" style="text-align:center; font-size:0.86rem; color:var(--ink-muted);">
+                목적지와 일정을 고르고 <strong>[현지 예보로 짐 싸기 생성]</strong>을 누르면 현지 5일 날씨에 맞춘 내 옷장 코디표와 짐 체크리스트를 만들어 드립니다.
               </div>
             </div>
           </div>

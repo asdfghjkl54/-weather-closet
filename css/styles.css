@@ -1753,6 +1753,103 @@ select:focus-visible {
   white-space: nowrap;
 }
 
+/* Travel Packing Planner */
+.travel-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  margin-bottom: 1rem;
+}
+
+.travel-form-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+}
+
+.travel-summary-banner {
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: #edf3f9;
+  border: 1px solid #bfd4e8;
+  color: var(--ink);
+  font-size: 0.86rem;
+  margin-bottom: 1rem;
+}
+
+.travel-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.travel-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.travel-day-card {
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.travel-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.travel-day-title {
+  font-size: 0.88rem;
+  font-weight: 680;
+  color: var(--ink);
+}
+
+.travel-day-weather {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.travel-checklist-card {
+  padding: 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.pack-check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.42rem 0.55rem;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.pack-check-row.is-packed {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
 .closet-controls {
   display: flex;
   flex-wrap: wrap;
@@ -2425,8 +2522,13 @@ select:focus-visible {
 @media (max-width: 860px) {
   .workspace-split,
   .sync-grid,
-  .report-split {
+  .report-split,
+  .travel-split {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .travel-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2459,6 +2561,10 @@ select:focus-visible {
 
   .cal-cell {
     min-height: 48px;
+  }
+
+  .travel-controls {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

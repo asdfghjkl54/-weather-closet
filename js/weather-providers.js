@@ -1189,6 +1189,142 @@
     };
   }
 
+  async function fetchDestinationDailyForecast(lat, lon, days = 5) {
+    const dCount = Math.max(2, Math.min(5, Number(days) || 3));
+    const url =
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_sum` +
+      `&timezone=auto&forecast_days=${dCount}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`목적지 예보 조회 실패 (HTTP ${res.status})`);
+    const data = await res.json();
+    const daily = data.daily || {};
+    return (daily.time || []).slice(0, dCount).map((dateStr, i) => {
+      const minTemp = Math.round((daily.temperature_2m_min?.[i] ?? 10) * 10) / 10;
+      const maxTemp = Math.round((daily.temperature_2m_max?.[i] ?? 18) * 10) / 10;
+      const appMin = daily.apparent_temperature_min?.[i] ?? minTemp;
+      const appMax = daily.apparent_temperature_max?.[i] ?? maxTemp;
+      const avgTemp = Math.round(((minTemp + maxTemp) / 2) * 10) / 10;
+      const feelsLike = Math.round(((appMin + appMax) / 2) * 10) / 10;
+      return {
+        dayNum: i + 1,
+        date: dateStr,
+        dayLabel: `Day ${i + 1} · ${formatShortKorDate(dateStr)}`,
+        weatherCode: daily.weather_code?.[i] ?? 0,
+        temp: avgTemp,
+        feelsLike,
+        minTemp,
+        maxTemp,
+        precipProb: Math.round(daily.precipitation_probability_max?.[i] ?? 0),
+        precipMm: Math.round((daily.precipitation_sum?.[i] ?? 0) * 10) / 10
+      };
+    });
+  }
+
+  function planTravelPacking(wardrobe, dailyList, opts = {}) {
+    const Engine = global.WeatherClosetEngine;
+    if (!Engine || !Array.isArray(dailyList) || dailyList.length === 0) return null;
+
+    const mode = opts.mode || 'casual';
+    const minimizeLuggage = opts.minimizeLuggage !== false;
+    const settings = wardrobe.settings || {};
+
+    const packedOuterIds = new Set();
+    const packedBottomIds = new Set();
+    const packedShoeIds = new Set();
+    const usedTopIds = new Set();
+
+    const dayPlans = [];
+    const uniqueItemsMap = new Map();
+    let needsUmbrella = false;
+    let needsInnerwear = false;
+
+    for (const day of dailyList) {
+      if (day.precipProb >= 35 || day.precipMm >= 1 || day.weatherCode >= 51) needsUmbrella = true;
+      if (day.minTemp <= 3) needsInnerwear = true;
+
+      const dayWeather = {
+        temp: day.temp,
+        feelsLike: day.feelsLike,
+        minTemp: day.minTemp,
+        maxTemp: day.maxTemp,
+        weatherCode: day.weatherCode,
+        precipProb: day.precipProb,
+        precipMm: day.precipMm,
+        pm10: 25,
+        pm25: 12
+      };
+
+      const rec = Engine.recommendOutfits(wardrobe, dayWeather, {
+        mode,
+        avoidYesterday: false,
+        tempSensitivity: settings.tempSensitivity ?? 0,
+        wearInnerwear: !!settings.wearInnerwear,
+        strictRainFilter: settings.strictRainFilter !== false
+      });
+
+      let chosen = rec.combos[0] || null;
+      if (rec.combos.length > 1) {
+        // Score candidate combos for luggage efficiency (reuse outer/bottom/shoes, rotate fresh top)
+        let bestScore = -99999;
+        for (const c of rec.combos) {
+          let s = c.score;
+          if (minimizeLuggage) {
+            if (c.outer && packedOuterIds.has(c.outer.id)) s += 26;
+            if (c.bottom && packedBottomIds.has(c.bottom.id)) s += 20;
+            if (c.shoes && packedShoeIds.has(c.shoes.id)) s += 28;
+          }
+          // Always encourage a fresh top each day!
+          if (c.top && usedTopIds.has(c.top.id)) s -= 32;
+          if (s > bestScore) {
+            bestScore = s;
+            chosen = c;
+          }
+        }
+      }
+
+      if (chosen) {
+        if (chosen.outer) packedOuterIds.add(chosen.outer.id);
+        if (chosen.bottom) packedBottomIds.add(chosen.bottom.id);
+        if (chosen.shoes) packedShoeIds.add(chosen.shoes.id);
+        if (chosen.top) usedTopIds.add(chosen.top.id);
+
+        [chosen.outer, chosen.top, chosen.bottom, chosen.shoes, chosen.acc].filter(Boolean).forEach((it) => {
+          if (!uniqueItemsMap.has(it.id)) {
+            uniqueItemsMap.set(it.id, { item: it, days: [] });
+          }
+          uniqueItemsMap.get(it.id).days.push(day.dayNum);
+        });
+      }
+
+      dayPlans.push({
+        ...day,
+        combo: chosen
+      });
+    }
+
+    const catOrder = { outer: 1, top: 2, bottom: 3, shoes: 4, acc: 5 };
+    const packingItems = [...uniqueItemsMap.values()].sort(
+      (a, b) => (catOrder[a.item.category] || 9) - (catOrder[b.item.category] || 9)
+    );
+
+    const extras = [
+      { id: 'extra-underwear', label: `속옷 · 양말 (${dailyList.length}일치 + 여분 1세트)` }
+    ];
+    if (needsUmbrella) extras.unshift({ id: 'extra-umbrella', label: '접이식 우산 (현지 강수 예보 있음)' });
+    if (needsInnerwear) extras.push({ id: 'extra-innerwear', label: '내복 · 히트텍 (현지 아침/밤 최저 3°C 이하)' });
+
+    return {
+      daysCount: dailyList.length,
+      dayPlans,
+      packingItems,
+      extras,
+      totalClothes: packingItems.length,
+      needsUmbrella,
+      needsInnerwear
+    };
+  }
+
   global.WeatherProviders = {
     loadApiConfig,
     saveApiConfig,
@@ -1196,6 +1332,8 @@
     mergeExternalForecastHistory,
     evaluateRainAnomalies,
     buildCommuteTimeline,
+    fetchDestinationDailyForecast,
+    planTravelPacking,
     latLonToKmaGrid,
     calcUsAqiFromPm,
     formatWindDir,

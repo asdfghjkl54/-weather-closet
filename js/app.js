@@ -177,6 +177,14 @@
       .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
       .join('');
     sel.value = list.some((c) => c.id === activeId) ? activeId : list[0].id;
+    const travelSel = $('travelDestSelect');
+    if (travelSel) {
+      const prev = travelSel.value;
+      travelSel.innerHTML = list
+        .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
+        .join('');
+      travelSel.value = list.some((c) => c.id === prev) ? prev : (list.find((c) => c.id === 'jeju')?.id || list[0].id);
+    }
   }
 
   function renderSavedCitiesModalList() {
@@ -1082,13 +1090,101 @@
   }
 
   function switchClosetSubView(sub) {
-    closetSubView = sub === 'report' ? 'report' : 'list';
+    closetSubView = sub === 'report' ? 'report' : sub === 'travel' ? 'travel' : 'list';
     document.querySelectorAll('#closetSubTabGroup .seg-btn').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.sub === closetSubView));
     });
     if ($('closetListPane')) $('closetListPane').hidden = closetSubView !== 'list';
     if ($('closetReportPane')) $('closetReportPane').hidden = closetSubView !== 'report';
+    if ($('closetTravelPane')) $('closetTravelPane').hidden = closetSubView !== 'travel';
     if (closetSubView === 'report') renderClosetReport();
+    if (closetSubView === 'travel') renderCitySelect();
+  }
+
+  function renderTravelPlan(destName, plan) {
+    const out = $('travelPlanOutput');
+    if (!out || !plan) return;
+
+    const daysHtml = plan.dayPlans
+      .map((d) => {
+        const wInfo = Engine.getWeatherInfo(d.weatherCode);
+        const slots = d.combo ? [d.combo.outer, d.combo.top, d.combo.bottom, d.combo.shoes, d.combo.acc].filter(Boolean) : [];
+        const chips = slots
+          .map(
+            (it) => `
+            <span class="cal-detail-chip">
+              <span class="cal-detail-chip-thumb">${Visuals.renderItemVisualHtml(it)}</span>
+              ${escapeHtml(it.name)}
+            </span>
+          `
+          )
+          .join('');
+        return `
+          <div class="travel-day-card">
+            <div class="travel-day-head">
+              <span class="travel-day-title">${escapeHtml(d.dayLabel)}</span>
+              <span class="travel-day-weather">${wInfo.label} · ${Math.round(d.minTemp)}°/${Math.round(d.maxTemp)}° · 강수 ${d.precipProb}%</span>
+            </div>
+            <div class="cal-detail-thumbs">${chips || '<span style="font-size:0.8rem; color:var(--ink-muted);">조건에 맞는 옷이 부족합니다.</span>'}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const packHtml = plan.packingItems
+      .map(({ item, days }) => {
+        const cat = Engine.CATEGORY_META[item.category]?.label || '';
+        const dayTag = days.length > 1 ? `Day ${days.join(',')} 공용` : `Day ${days[0]}`;
+        return `
+          <label class="pack-check-row">
+            <input type="checkbox" class="pack-item-chk" />
+            <div class="stat-thumb">${Visuals.renderItemVisualHtml(item)}</div>
+            <div class="stat-info">
+              <div class="stat-name">${escapeHtml(item.name)}</div>
+              <div class="stat-sub">${cat} · ${dayTag}</div>
+            </div>
+          </label>
+        `;
+      })
+      .join('');
+
+    const extrasHtml = plan.extras
+      .map(
+        (ex) => `
+        <label class="pack-check-row">
+          <input type="checkbox" class="pack-item-chk" />
+          <div class="stat-info"><div class="stat-name">${escapeHtml(ex.label)}</div></div>
+        </label>
+      `
+      )
+      .join('');
+
+    out.innerHTML = `
+      <div class="travel-summary-banner">
+        <strong>${escapeHtml(destName)} ${plan.daysCount}일 짐 싸기 플랜</strong> ·
+        총 <strong>${plan.totalClothes}벌</strong>만 챙기면 완성!
+        ${plan.needsUmbrella ? ' · ☂️ 현지 비 예보 있음 (우산 필수)' : ' · ☀️ 뚜렷한 비 예보 없음'}
+      </div>
+      <div class="travel-split">
+        <div>
+          <div class="section-subhead">
+            <h3>일자별 추천 코디</h3>
+            <span class="section-submeta">현지 기온·강수 기준</span>
+          </div>
+          <div class="travel-days-list">${daysHtml}</div>
+        </div>
+        <div class="travel-checklist-card">
+          <div class="section-subhead">
+            <h3>챙길 짐 체크리스트</h3>
+            <span id="packProgressBadge" class="section-submeta">0 / ${plan.totalClothes + plan.extras.length} 완료</span>
+          </div>
+          <div id="travelChecklistRows" class="stats-list" style="max-height:420px;">
+            ${packHtml}
+            ${extrasHtml}
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function renderClosetReport() {
@@ -2324,6 +2420,57 @@
       if (!btn) return;
       const item = wardrobe.items.find((i) => i.id === btn.dataset.id);
       if (item) openItemModal(item, btn);
+    });
+
+    // Travel Packing Planner form & checklist toggle
+    $('travelPlanForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!Providers || !Providers.fetchDestinationDailyForecast) return;
+      const btn = $('generateTravelBtn');
+      const customQuery = ($('travelDestSearch')?.value || '').trim();
+      const days = Number($('travelDaysSelect')?.value || 3);
+      const mode = $('travelStyleSelect')?.value || 'casual';
+      const minimizeLuggage = $('travelMinLuggageChk')?.checked !== false;
+
+      btn.disabled = true;
+      btn.textContent = '예보 분석 중...';
+      try {
+        let lat, lon, destName;
+        if (customQuery) {
+          const hits = await Providers.searchLocations(customQuery);
+          if (!hits || hits.length === 0) {
+            showToast(`"${customQuery}" 목적지를 찾지 못했습니다. 도시명으로 다시 입력해 주세요.`);
+            return;
+          }
+          lat = hits[0].lat;
+          lon = hits[0].lon;
+          destName = hits[0].name;
+        } else {
+          const city = findCityById($('travelDestSelect')?.value);
+          lat = city.lat;
+          lon = city.lon;
+          destName = city.name;
+        }
+
+        const daily = await Providers.fetchDestinationDailyForecast(lat, lon, days);
+        const plan = Providers.planTravelPacking(wardrobe, daily, { mode, minimizeLuggage });
+        renderTravelPlan(destName, plan);
+        showToast(`${destName} ${days}일 짐 싸기 코디표를 생성했습니다!`);
+      } catch (err) {
+        showToast(`짐 싸기 플랜 생성 실패: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '현지 예보로 짐 싸기 생성';
+      }
+    });
+
+    $('travelPlanOutput')?.addEventListener('change', (e) => {
+      const chk = e.target.closest('.pack-item-chk');
+      if (!chk) return;
+      chk.closest('.pack-check-row')?.classList.toggle('is-packed', chk.checked);
+      const all = document.querySelectorAll('#travelChecklistRows .pack-item-chk');
+      const done = [...all].filter((c) => c.checked).length;
+      if ($('packProgressBadge')) $('packProgressBadge').textContent = `${done} / ${all.length} 완료`;
     });
 
     // Closet controls
