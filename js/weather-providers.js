@@ -467,9 +467,41 @@
     };
   }
 
+  async function fetchKmaViaProxy(lat, lon) {
+    const base = global.CloudSync && global.CloudSync.getPublicSupabaseBase ? global.CloudSync.getPublicSupabaseBase() : null;
+    if (!base || !base.url) return null;
+
+    const proxyUrl = `${base.url}/functions/v1/kma-weather?lat=${Number(lat).toFixed(4)}&lon=${Number(lon).toFixed(4)}`;
+    const res = await fetch(proxyUrl, {
+      headers: base.anonKey ? { apikey: base.anonKey } : {}
+    });
+    let payload = null;
+    try {
+      payload = await res.json();
+    } catch (_) {}
+
+    if (res.ok && payload && payload.status === 'ok') {
+      return payload;
+    }
+    if (payload && payload.error && String(payload.error).includes('403')) {
+      return {
+        id: 'kma',
+        name: '기상청 (KMA)',
+        status: 'error',
+        error: '기상청 API 키 승인 반영 대기 중(발급 후 최대 1~2시간) 또는 단기예보 키 확인 필요'
+      };
+    }
+    return null;
+  }
+
   async function fetchKmaDirect(lat, lon, rawKey) {
     const key = String(rawKey || '').trim();
     if (!key) {
+      // Try shared Supabase Edge Function proxy first (zero-key experience for all users!)
+      try {
+        const proxied = await fetchKmaViaProxy(lat, lon);
+        if (proxied) return proxied;
+      } catch (_) {}
       return { id: 'kma', name: '기상청 (KMA)', status: 'no-key', error: '공공데이터포털 인증키 미설정' };
     }
     const encodedKey = key.includes('%') ? key : encodeURIComponent(key);
@@ -489,6 +521,9 @@
       `&base_date=${vilBase.base_date}&base_time=${vilBase.base_time}&nx=${nx}&ny=${ny}`;
 
     const [nRes, vRes] = await Promise.all([fetch(ncstUrl), fetch(vilUrl)]);
+    if (nRes.status === 403) {
+      throw new Error('기상청 키 승인 반영 대기 중(발급 후 최대 1~2시간) 또는 단기예보 API 확인 필요');
+    }
     if (!nRes.ok) throw new Error(`기상청 실황 HTTP ${nRes.status}`);
     const nJson = await nRes.json();
     const nCode = nJson?.response?.header?.resultCode;

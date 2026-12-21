@@ -10,6 +10,45 @@
   const CONFIG_KEY = 'weather_closet_supabase_cfg_v1';
   const PHOTO_BUCKET = 'wardrobe-photos';
 
+  // Built-in public Supabase endpoint (Publishable/Anon key is client-safe;
+  // each user gets an isolated private syncKey, and KMA key stays hidden in Edge Function Secrets)
+  const BUILT_IN_SUPABASE = {
+    url: 'https://vhecmnzslekbytxmlgai.supabase.co',
+    anonKey: 'sb_publishable_Ch0ng524Wtv0t7ACWSN0fw_Y0J6lnp8'
+  };
+
+  function getPublicSupabaseBase() {
+    const saved = loadConfig();
+    if (saved && saved.url && saved.anonKey) {
+      return { url: saved.url, anonKey: saved.anonKey };
+    }
+    if (BUILT_IN_SUPABASE.url && BUILT_IN_SUPABASE.anonKey) {
+      return { url: BUILT_IN_SUPABASE.url, anonKey: BUILT_IN_SUPABASE.anonKey };
+    }
+    return null;
+  }
+
+  function hasBuiltInSupabase() {
+    return !!(BUILT_IN_SUPABASE.url && BUILT_IN_SUPABASE.anonKey);
+  }
+
+  // For new visitors (friends/family): auto-assign an isolated personal syncKey using built-in Supabase
+  function ensureAutoConnected() {
+    const existing = loadConfig();
+    if (existing) return { config: existing, autoCreated: false };
+    if (!hasBuiltInSupabase()) return { config: null, autoCreated: false };
+    const created = saveConfig({
+      url: BUILT_IN_SUPABASE.url,
+      anonKey: BUILT_IN_SUPABASE.anonKey,
+      syncKey: generateSyncKey()
+    });
+    return { config: created, autoCreated: true };
+  }
+
+  function buildFriendShareLink() {
+    return `${location.origin}${location.pathname}`;
+  }
+
   function loadConfig() {
     try {
       const raw = localStorage.getItem(CONFIG_KEY);
@@ -255,6 +294,11 @@
   }
 
   global.CloudSync = {
+    BUILT_IN_SUPABASE,
+    hasBuiltInSupabase,
+    getPublicSupabaseBase,
+    ensureAutoConnected,
+    buildFriendShareLink,
     loadConfig,
     saveConfig,
     clearConfig,

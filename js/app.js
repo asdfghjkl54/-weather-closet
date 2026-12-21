@@ -1267,6 +1267,16 @@
       }
     });
 
+    $('copyFriendLinkBtn')?.addEventListener('click', async () => {
+      const link = Cloud.buildFriendShareLink();
+      try {
+        await navigator.clipboard.writeText(link);
+        showToast('지인·타인 공유 링크를 복사했습니다. (내 옷장·개인 키는 포함되지 않습니다)');
+      } catch (_) {
+        prompt('지인에게 공유할 앱 주소:', link);
+      }
+    });
+
     $('downloadWidgetCloudBtn').addEventListener('click', () => {
       const cfgJson = Cloud.buildScriptableConfigJson();
       if (!cfgJson) return;
@@ -1413,6 +1423,7 @@
       primarySource: appliedMagic.primarySource || undefined
     });
   }
+  const autoConn = !appliedMagic && Cloud && Cloud.ensureAutoConnected ? Cloud.ensureAutoConnected() : { config: null, autoCreated: false };
   updateCloudFormUI();
   syncSettingsUI();
   loadLiveWeather(false);
@@ -1420,6 +1431,8 @@
   if (appliedMagic) {
     showToast('클라우드 연결 설정을 자동 적용했습니다. 최신 옷장을 불러오는 중...');
     syncWithCloud({ silent: false, preferRemoteOnTie: true });
+  } else if (autoConn.autoCreated) {
+    syncWithCloud({ silent: true, preferRemoteOnTie: false });
   } else if (Cloud && Cloud.isConfigured()) {
     syncWithCloud({ silent: true, preferRemoteOnTie: false });
   }
