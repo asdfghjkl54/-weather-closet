@@ -139,37 +139,93 @@ function sanitizeResult(raw: Record<string, unknown>, imageUrl?: string) {
   };
 }
 
-async function callGemini(apiKey: string, parts: unknown[], useSearch = false) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const body: Record<string, unknown> = {
-    system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents: [{ role: "user", parts }],
-    generationConfig: {
-      temperature: 0.2,
-      ...(useSearch ? {} : { responseMimeType: "application/json" })
+let cachedModelId: string | null = null;
+
+async function resolveActiveFlashModel(apiKey: string): Promise<string> {
+  if (cachedModelId) return cachedModelId;
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (res.ok) {
+      const data = await res.json();
+      const models = (data.models || [])
+        .filter((m: { supportedGenerationMethods?: string[]; name?: string }) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          typeof m.name === "string"
+        )
+        .map((m: { name: string }) => m.name.replace(/^models\//, ""));
+
+      const preferredOrder = [
+        "gemini-flash-latest",
+        "gemini-3.5-flash",
+        "gemini-3-flash-preview",
+        "gemini-3-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-lite-latest"
+      ];
+      for (const pref of preferredOrder) {
+        if (models.includes(pref)) {
+          cachedModelId = pref;
+          return pref;
+        }
+      }
+      const anyFlash = models.find((id: string) => /gemini.*flash/i.test(id) && !/2\.5-flash$|2\.0-flash$|tts|image|audio|embedding/i.test(id));
+      if (anyFlash) {
+        cachedModelId = anyFlash;
+        return anyFlash;
+      }
     }
-  };
-  if (useSearch) {
-    body.tools = [{ google_search: {} }];
+  } catch (_) {}
+  return "gemini-flash-latest";
+}
+
+async function callGemini(apiKey: string, parts: unknown[], useSearch = false) {
+  const modelId = await resolveActiveFlashModel(apiKey);
+  const candidates = [...new Set([modelId, "gemini-flash-latest", "gemini-flash-lite-latest"])];
+
+  let lastErr = "Gemini 호출 실패";
+  for (const mid of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mid)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const body: Record<string, unknown> = {
+      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: 0.2,
+        ...(useSearch ? {} : { responseMimeType: "application/json" })
+      }
+    };
+    if (useSearch) {
+      body.tools = [{ google_search: {} }];
+    }
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+    if (res.status === 404) {
+      cachedModelId = null;
+      lastErr = `Model ${mid} not found (404)`;
+      continue;
+    }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Gemini HTTP ${res.status} (${mid}): ${errText.slice(0, 140)}`);
+    }
+
+    cachedModelId = mid;
+    const json = await res.json();
+    const outText = (json?.candidates?.[0]?.content?.parts || [])
+      .map((p: { text?: string }) => p.text || "")
+      .join("\n");
+    if (!outText) throw new Error("Gemini 응답이 비어 있습니다.");
+    return extractJsonObject(outText);
   }
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Gemini HTTP ${res.status}: ${errText.slice(0, 140)}`);
-  }
-
-  const json = await res.json();
-  const outText = (json?.candidates?.[0]?.content?.parts || [])
-    .map((p: { text?: string }) => p.text || "")
-    .join("\n");
-  if (!outText) throw new Error("Gemini 응답이 비어 있습니다.");
-  return extractJsonObject(outText);
+  throw new Error(lastErr);
 }
 
 Deno.serve(async (req) => {
