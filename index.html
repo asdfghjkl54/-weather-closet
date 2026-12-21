@@ -108,14 +108,48 @@
               </div>
             </div>
 
+            <div class="fit-tuning-bar" aria-label="개인 체감 온도 및 필터 보정">
+              <div class="fit-slider-group">
+                <div class="fit-slider-head">
+                  <label for="tempSensitivityRange">추위·더위 민감도</label>
+                  <span id="tempSensitivityLabel" class="fit-slider-val">보통 (0°C)</span>
+                </div>
+                <div class="fit-slider-track">
+                  <span class="fit-end">추위 탐</span>
+                  <input id="tempSensitivityRange" type="range" min="-5" max="5" step="1" value="0" aria-label="추위 더위 민감도" />
+                  <span class="fit-end">더위 탐</span>
+                </div>
+              </div>
+              <div class="fit-toggles">
+                <label class="check-label fit-check">
+                  <input type="checkbox" id="wearInnerwearChk" />
+                  내복·히트텍 (+2.5°C)
+                </label>
+                <label class="check-label fit-check">
+                  <input type="checkbox" id="strictRainFilterChk" checked />
+                  비 오는 날 완전 필터
+                </label>
+              </div>
+            </div>
+
             <div id="outfitReason" class="outfit-reason">날씨와 보유한 옷을 확인하는 중입니다.</div>
             <div id="outfitList" class="lookbook-grid" aria-live="polite"></div>
 
             <div class="action-row">
               <button id="wearTodayBtn" type="button" class="ts-button">오늘 이 코디 입기</button>
               <button id="shuffleOutfitBtn" type="button" class="ts-button secondary">다른 조합 보기</button>
+              <button id="favComboBtn" type="button" class="ts-button secondary sm" title="현재 조합을 최애 코디로 즐겨찾기">☆ 최애 코디</button>
+              <button id="blockComboBtn" type="button" class="ts-button danger sm" title="이 조합은 앞으로 추천하지 않기">이 조합 금지</button>
             </div>
             <p id="generalTipText" style="margin:0.9rem 0 0; font-size:0.84rem; color:var(--ink-muted);"></p>
+
+            <div id="favoritesSection" class="saved-combos-box" hidden>
+              <div class="section-subhead" style="margin-bottom:0.45rem;">
+                <h3>★ 내 최애 코디</h3>
+                <span id="favoritesCountText" class="section-submeta">0개</span>
+              </div>
+              <div id="favoritesList" class="saved-combos-list"></div>
+            </div>
           </div>
 
           <!-- Right Inspector: Weather Comparison, Air/Lifestyle 5-Point Checks & Widget -->
@@ -295,6 +329,14 @@
               <button id="clearHistoryBtn" type="button" class="ts-button secondary sm">기록 비우기</button>
             </div>
             <div id="historyList" class="history-list" style="margin-bottom:1rem;"></div>
+
+            <div style="margin-bottom:1rem; padding-top:0.85rem; border-top:1px solid var(--line);">
+              <div class="panel-head" style="margin-bottom:0.5rem;">
+                <h2 style="font-size:0.96rem;">금지된 코디 조합 (<span id="blockedComboCount">0</span>)</h2>
+                <button id="clearBlockedBtn" type="button" class="ts-button secondary sm">전체 해제</button>
+              </div>
+              <div id="blockedCombosList" class="history-list"></div>
+            </div>
 
             <div class="privacy-note-box">
               <div class="privacy-note-title">위치 정보 보호 안내</div>

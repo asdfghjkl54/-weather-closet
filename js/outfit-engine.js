@@ -233,8 +233,13 @@
     settings: {
       mode: 'auto',
       avoidYesterday: true,
-      defaultCity: 'seoul'
+      defaultCity: 'seoul',
+      tempSensitivity: 0,
+      wearInnerwear: false,
+      strictRainFilter: true
     },
+    favorites: [],
+    blockedCombos: [],
     history: [],
     items: [
       { id: 'outer-1', name: '블랙 롱패딩', category: 'outer', minTemp: -20, maxTemp: 3, rainOk: true, color: 'black', style: '만능', available: true },
@@ -417,10 +422,14 @@
     return `${year}-${month}-${day}`;
   }
 
-  function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds) {
+  function buildComboSignature(combo) {
+    return [combo.outer?.id || '', combo.top?.id || '', combo.bottom?.id || '', combo.shoes?.id || ''].join('|');
+  }
+
+  function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTempOverride) {
     if (!item || item.available === false) return -9999;
 
-    const effTemp = weather.feelsLike ?? weather.temp;
+    const effTemp = effTempOverride !== undefined ? effTempOverride : (weather.feelsLike ?? weather.temp);
     let score = 50;
 
     // 1. Temperature fit
@@ -496,12 +505,19 @@
     return score;
   }
 
-  function buildReason(combo, weather, targetStyle, isRainy, needsOuter, diurnalRange) {
+  function buildReason(combo, weather, targetStyle, isRainy, needsOuter, diurnalRange, meta) {
     const parts = [];
-    const effTemp = Math.round(weather.feelsLike ?? weather.temp);
-    parts.push(`체감 ${effTemp}°C`);
+    const baseFeels = Math.round(weather.feelsLike ?? weather.temp);
+    const effTemp = Math.round(meta?.effTemp ?? baseFeels);
+    if (meta?.isFavorite) parts.push('★ 최애 코디');
+    if (effTemp !== baseFeels) {
+      parts.push(`체감 ${baseFeels}°C → 보정 ${effTemp}°C`);
+    } else {
+      parts.push(`체감 ${effTemp}°C`);
+    }
+    if (meta?.wearInnerwear) parts.push('내복 보온');
     if (diurnalRange >= 10) parts.push(`일교차 ${Math.round(diurnalRange)}°C 레이어드`);
-    if (isRainy) parts.push('비 대응 방수·어두운 톤 우선');
+    if (isRainy) parts.push(meta?.strictRainFilter ? '비 전용 완전 필터링' : '비 대응 우선');
     parts.push(`${targetStyle} 무드`);
 
     const colors = [combo.outer, combo.top, combo.bottom].filter(Boolean).map((i) => (COLOR_META[i.color]?.label || i.color));
@@ -522,33 +538,51 @@
     const mode = opts.mode || settings.mode || 'auto';
     const targetStyle = getTargetStyle(mode, opts.date);
     const avoidYesterday = opts.avoidYesterday !== undefined ? opts.avoidYesterday : (settings.avoidYesterday !== false);
-    const yesterdayIds = avoidYesterday ? getYesterdayIds(wardrobeData && wardrobeData.history) : new Set();
+    const tempSensitivity = Number(opts.tempSensitivity !== undefined ? opts.tempSensitivity : (settings.tempSensitivity ?? 0)) || 0;
+    const wearInnerwear = opts.wearInnerwear !== undefined ? !!opts.wearInnerwear : !!settings.wearInnerwear;
+    const strictRainFilter = opts.strictRainFilter !== undefined ? !!opts.strictRainFilter : (settings.strictRainFilter !== false);
 
-    const effTemp = weather.feelsLike ?? weather.temp;
-    const diurnalRange = (weather.maxTemp ?? effTemp) - (weather.minTemp ?? effTemp);
+    const yesterdayIds = avoidYesterday ? getYesterdayIds(wardrobeData && wardrobeData.history) : new Set();
+    const favoriteSigs = new Set(
+      ((wardrobeData && wardrobeData.favorites) || []).map((f) => f.signature).filter(Boolean)
+    );
+    const blockedSigs = new Set(
+      ((wardrobeData && wardrobeData.blockedCombos) || []).map((b) => b.signature).filter(Boolean)
+    );
+
+    const baseFeels = weather.feelsLike ?? weather.temp;
+    const effTemp = Math.round((baseFeels + tempSensitivity + (wearInnerwear ? 2.5 : 0)) * 10) / 10;
+    const diurnalRange = (weather.maxTemp ?? baseFeels) - (weather.minTemp ?? baseFeels);
     const umbrella = judgeUmbrella(weather);
     const isRainy = umbrella.level === 'high' || (weather.precipProb || 0) >= 50;
     const needsOuter = effTemp <= 20 || (effTemp <= 22 && diurnalRange >= 10);
 
     const availableItems = items.filter((it) => it.available !== false);
+    const filterByRain = (arr) => {
+      if (!isRainy || !strictRainFilter) return arr;
+      const rainSafe = arr.filter((it) => !!it.rainOk);
+      // Safety fallback: only relax if closet has zero rain-safe items in this category
+      return rainSafe.length > 0 ? rainSafe : arr;
+    };
+
     const byCat = {
-      outer: availableItems.filter((i) => i.category === 'outer'),
-      top: availableItems.filter((i) => i.category === 'top'),
-      bottom: availableItems.filter((i) => i.category === 'bottom'),
-      shoes: availableItems.filter((i) => i.category === 'shoes'),
-      acc: availableItems.filter((i) => i.category === 'acc')
+      outer: filterByRain(availableItems.filter((i) => i.category === 'outer')),
+      top: filterByRain(availableItems.filter((i) => i.category === 'top')),
+      bottom: filterByRain(availableItems.filter((i) => i.category === 'bottom')),
+      shoes: filterByRain(availableItems.filter((i) => i.category === 'shoes')),
+      acc: filterByRain(availableItems.filter((i) => i.category === 'acc'))
     };
 
     const rank = (arr) =>
       arr
-        .map((item) => ({ item, score: scoreItem(item, weather, targetStyle, isRainy, yesterdayIds) }))
+        .map((item) => ({ item, score: scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTemp) }))
         .filter((x) => x.score > -200)
         .sort((a, b) => b.score - a.score);
 
-    const outers = needsOuter ? rank(byCat.outer).slice(0, 4) : [];
-    const tops = rank(byCat.top).slice(0, 4);
-    const bottoms = rank(byCat.bottom).slice(0, 4);
-    const shoesList = rank(byCat.shoes).slice(0, 3);
+    const outers = needsOuter ? rank(byCat.outer).slice(0, 5) : [];
+    const tops = rank(byCat.top).slice(0, 5);
+    const bottoms = rank(byCat.bottom).slice(0, 5);
+    const shoesList = rank(byCat.shoes).slice(0, 4);
     const accs = rank(byCat.acc).filter((x) => x.score >= 55).slice(0, 2);
 
     const outerCandidates = outers.length > 0 ? outers : [{ item: null, score: 0 }];
@@ -564,9 +598,15 @@
           for (const s of shoeCandidates) {
             const list = [o.item, t.item, b.item, s.item].filter(Boolean);
             if (list.length === 0) continue;
+            const sig = buildComboSignature({ outer: o.item, top: t.item, bottom: b.item, shoes: s.item });
+            if (blockedSigs.has(sig)) continue;
+            const isFavorite = favoriteSigs.has(sig);
             const harmony = scoreColorHarmony(list);
-            const totalScore = o.score + t.score + b.score + s.score + harmony;
+            const favBonus = isFavorite ? 28 : 0;
+            const totalScore = o.score + t.score + b.score + s.score + harmony + favBonus;
             const combo = {
+              signature: sig,
+              isFavorite,
               outer: o.item,
               top: t.item,
               bottom: b.item,
@@ -575,7 +615,15 @@
               score: Math.round(totalScore),
               targetStyle,
               needsOuter,
-              reason: buildReason({ outer: o.item, top: t.item, bottom: b.item, shoes: s.item }, weather, targetStyle, isRainy, needsOuter, diurnalRange)
+              reason: buildReason(
+                { outer: o.item, top: t.item, bottom: b.item, shoes: s.item },
+                weather,
+                targetStyle,
+                isRainy,
+                needsOuter,
+                diurnalRange,
+                { effTemp, wearInnerwear, strictRainFilter, isFavorite }
+              )
             };
             combos.push(combo);
           }
@@ -585,12 +633,11 @@
 
     combos.sort((a, b) => b.score - a.score);
 
-    // Deduplicate very similar top combinations for shuffle variety
     const diverse = [];
     const seen = new Set();
     for (const c of combos) {
       const key = `${c.outer?.id || ''}|${c.top?.id || ''}|${c.bottom?.id || ''}`;
-      if (!seen.has(key)) {
+      if (!seen.has(key) || c.isFavorite) {
         seen.add(key);
         diverse.push(c);
       }
@@ -601,9 +648,10 @@
       targetStyle,
       needsOuter,
       isRainy,
+      effTemp,
       umbrella,
       mask: judgeMask(weather),
-      generalTip: getGeneralOutfitTip(weather),
+      generalTip: getGeneralOutfitTip({ ...weather, feelsLike: effTemp }),
       combos: diverse
     };
   }
@@ -659,6 +707,7 @@
     getGeneralOutfitTip,
     getTargetStyle,
     formatDateKey,
+    buildComboSignature,
     recommendOutfits,
     fetchLiveWeather
   };

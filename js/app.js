@@ -92,6 +92,7 @@
   let currentWeather = { ...Engine.SCENARIOS.spring, city: '서울', isLive: false };
   let currentRecommendation = null;
   let comboIndex = 0;
+  let pinnedFavoriteCombo = null;
   let widgetSize = 'medium';
   let widgetTheme = 'auto';
   let linkedFileHandle = null;
@@ -245,7 +246,9 @@
     return {
       version: 1,
       updatedAt: wardrobe.updatedAt || new Date().toISOString(),
-      settings: wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
+      settings: wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul', tempSensitivity: 0, wearInnerwear: false, strictRainFilter: true },
+      favorites: Array.isArray(wardrobe.favorites) ? wardrobe.favorites : [],
+      blockedCombos: Array.isArray(wardrobe.blockedCombos) ? wardrobe.blockedCombos : [],
       history: (wardrobe.history || []).slice(0, 30),
       forecastSnapshots: Providers ? Providers.loadForecastHistory() : {},
       customCities: getSavedCities(),
@@ -324,7 +327,9 @@
           wardrobe = {
             version: 1,
             updatedAt: remote.updatedAt || remote.data.updatedAt || new Date().toISOString(),
-            settings: remote.data.settings || wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
+            settings: remote.data.settings || wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul', tempSensitivity: 0, wearInnerwear: false, strictRainFilter: true },
+            favorites: Array.isArray(remote.data.favorites) ? remote.data.favorites : (wardrobe.favorites || []),
+            blockedCombos: Array.isArray(remote.data.blockedCombos) ? remote.data.blockedCombos : (wardrobe.blockedCombos || []),
             history: Array.isArray(remote.data.history) ? remote.data.history : [],
             customCities: Array.isArray(remote.data.customCities) && remote.data.customCities.length ? remote.data.customCities : getSavedCities(),
             items: remote.data.items
@@ -488,10 +493,18 @@
   }
 
   // Rendering
+  function getActiveCombo() {
+    if (pinnedFavoriteCombo) return pinnedFavoriteCombo;
+    return currentRecommendation?.combos?.[comboIndex] || null;
+  }
+
   function renderAll() {
     currentRecommendation = Engine.recommendOutfits(wardrobe, currentWeather, {
       mode: wardrobe.settings?.mode || 'auto',
-      avoidYesterday: wardrobe.settings?.avoidYesterday !== false
+      avoidYesterday: wardrobe.settings?.avoidYesterday !== false,
+      tempSensitivity: wardrobe.settings?.tempSensitivity ?? 0,
+      wearInnerwear: !!wardrobe.settings?.wearInnerwear,
+      strictRainFilter: wardrobe.settings?.strictRainFilter !== false
     });
     if (comboIndex >= currentRecommendation.combos.length) comboIndex = 0;
 
@@ -502,6 +515,7 @@
     renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
     renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
     renderHistory();
+    renderFavoritesAndBlocked();
     syncSettingsUI();
   }
 
@@ -723,7 +737,7 @@
 
   function renderHomeView() {
     const rec = currentRecommendation;
-    const combo = rec.combos[comboIndex];
+    const combo = getActiveCombo();
     const airEval = Providers ? Providers.evaluateAirAndLifestyle(currentWeather) : null;
 
     const umb = rec.umbrella;
@@ -784,14 +798,29 @@
 
     $('generalTipText').textContent = `기온 기준 일반 가이드: ${rec.generalTip}`;
 
+    const favBtn = $('favComboBtn');
+    const blockBtn = $('blockComboBtn');
     const listEl = $('outfitList');
     if (!combo) {
-      $('outfitReason').textContent = '현재 기온과 조건에 맞는 착용 가능한 옷이 부족합니다. [내 옷장]에서 옷을 추가하거나 세탁 중 상태를 해제해 주세요.';
+      $('outfitReason').textContent = '현재 조건에 맞는 착용 가능한 옷이 부족합니다. 민감도를 조정하거나 [내 옷장]·금지 조합을 확인해 주세요.';
       listEl.innerHTML = '';
+      if (favBtn) favBtn.disabled = true;
+      if (blockBtn) blockBtn.disabled = true;
       return;
     }
 
-    $('outfitReason').textContent = `${combo.reason} (추천 조합 ${comboIndex + 1} / ${rec.combos.length})`;
+    if (favBtn) {
+      favBtn.disabled = false;
+      const sig = combo.signature || Engine.buildComboSignature(combo);
+      const isFav = (wardrobe.favorites || []).some((f) => f.signature === sig);
+      favBtn.classList.toggle('is-fav', isFav);
+      favBtn.textContent = isFav ? '★ 최애 저장됨' : '☆ 최애 코디';
+    }
+    if (blockBtn) blockBtn.disabled = false;
+
+    $('outfitReason').textContent = pinnedFavoriteCombo
+      ? `★ 내 최애 코디 적용 중 · ${combo.reason || '저장된 즐겨찾기 조합'}`
+      : `${combo.reason} (추천 조합 ${comboIndex + 1} / ${rec.combos.length})`;
 
     const slotOrder = [
       { key: 'outer', label: '아우터' },
@@ -908,7 +937,7 @@
     if (!el) return;
     const info = Engine.getWeatherInfo(currentWeather.weatherCode);
     const rec = currentRecommendation;
-    const combo = rec.combos[comboIndex];
+    const combo = getActiveCombo();
 
     let themeClass = 'w-dark';
     if (theme === 'light') themeClass = 'w-light';
@@ -1004,12 +1033,69 @@
       .join('');
   }
 
+  function renderFavoritesAndBlocked() {
+    const favs = Array.isArray(wardrobe.favorites) ? wardrobe.favorites : [];
+    const favSec = $('favoritesSection');
+    const favList = $('favoritesList');
+    const favCount = $('favoritesCountText');
+    if (favSec && favList) {
+      favSec.hidden = favs.length === 0;
+      if (favCount) favCount.textContent = `${favs.length}개`;
+      favList.innerHTML = favs
+        .map(
+          (f) => `
+          <div class="saved-combo-row">
+            <div class="saved-combo-text"><strong>★</strong> ${escapeHtml((f.names || []).join(' + '))}</div>
+            <div class="action-row" style="gap:0.35rem; flex-shrink:0;">
+              <button type="button" class="ts-button secondary sm apply-fav-btn" data-sig="${escapeHtml(f.signature)}">적용</button>
+              <button type="button" class="ts-button danger sm del-fav-btn" data-sig="${escapeHtml(f.signature)}">삭제</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    const blocked = Array.isArray(wardrobe.blockedCombos) ? wardrobe.blockedCombos : [];
+    const blkList = $('blockedCombosList');
+    const blkCount = $('blockedComboCount');
+    if (blkCount) blkCount.textContent = blocked.length;
+    if (blkList) {
+      if (blocked.length === 0) {
+        blkList.innerHTML = `<div style="font-size:0.84rem; color:var(--ink-muted);">금지된 조합이 없습니다. [오늘 코디]에서 [이 조합 금지]를 누르면 여기에 표시됩니다.</div>`;
+      } else {
+        blkList.innerHTML = blocked
+          .map(
+            (b) => `
+            <div class="saved-combo-row" style="background:var(--surface);">
+              <div class="saved-combo-text">${escapeHtml((b.names || []).join(' + '))}</div>
+              <button type="button" class="ts-button secondary sm unblock-btn" data-sig="${escapeHtml(b.signature)}">해제</button>
+            </div>
+          `
+          )
+          .join('');
+      }
+    }
+  }
+
+  function formatSensitivityLabel(val) {
+    const n = Number(val) || 0;
+    if (n < 0) return `추위 많이 탐 (${n}°C)`;
+    if (n > 0) return `더위 많이 탐 (+${n}°C)`;
+    return '보통 (0°C)';
+  }
+
   function syncSettingsUI() {
     const mode = wardrobe.settings?.mode || 'auto';
     document.querySelectorAll('#modeGroup .seg-btn').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     });
     $('avoidYesterdayChk').checked = wardrobe.settings?.avoidYesterday !== false;
+    const sens = Number(wardrobe.settings?.tempSensitivity ?? 0) || 0;
+    if ($('tempSensitivityRange')) $('tempSensitivityRange').value = String(sens);
+    if ($('tempSensitivityLabel')) $('tempSensitivityLabel').textContent = formatSensitivityLabel(sens);
+    if ($('wearInnerwearChk')) $('wearInnerwearChk').checked = !!wardrobe.settings?.wearInnerwear;
+    if ($('strictRainFilterChk')) $('strictRainFilterChk').checked = wardrobe.settings?.strictRainFilter !== false;
     renderCitySelect();
   }
 
@@ -1330,8 +1416,41 @@
       renderAll();
     });
 
-    // Shuffle & Wear Today
+    // Personal fit tuning: sensitivity slider, innerwear, strict rain filter
+    $('tempSensitivityRange')?.addEventListener('input', (e) => {
+      const val = Number(e.target.value) || 0;
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.tempSensitivity = val;
+      pinnedFavoriteCombo = null;
+      comboIndex = 0;
+      if ($('tempSensitivityLabel')) $('tempSensitivityLabel').textContent = formatSensitivityLabel(val);
+      renderAll();
+    });
+    $('tempSensitivityRange')?.addEventListener('change', () => saveWardrobe());
+
+    $('wearInnerwearChk')?.addEventListener('change', (e) => {
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.wearInnerwear = e.target.checked;
+      pinnedFavoriteCombo = null;
+      comboIndex = 0;
+      saveWardrobe();
+      renderAll();
+      showToast(e.target.checked ? '내복·히트텍 보온 (+2.5°C)을 적용했습니다.' : '내복·히트텍 보온을 해제했습니다.');
+    });
+
+    $('strictRainFilterChk')?.addEventListener('change', (e) => {
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.strictRainFilter = e.target.checked;
+      pinnedFavoriteCombo = null;
+      comboIndex = 0;
+      saveWardrobe();
+      renderAll();
+      showToast(e.target.checked ? '비 오는 날 맑음 전용 옷을 완전히 제외합니다.' : '비 오는 날 감점 추천 모드로 전환했습니다.');
+    });
+
+    // Shuffle, Wear Today, Favorite & Block Combo
     $('shuffleOutfitBtn').addEventListener('click', () => {
+      pinnedFavoriteCombo = null;
       if (!currentRecommendation || currentRecommendation.combos.length <= 1) {
         showToast('조건에 맞는 다른 조합이 없습니다.');
         return;
@@ -1343,7 +1462,7 @@
     });
 
     $('wearTodayBtn').addEventListener('click', () => {
-      const combo = currentRecommendation?.combos?.[comboIndex];
+      const combo = getActiveCombo();
       if (!combo) return;
       const items = [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean);
       const todayKey = Engine.formatDateKey(new Date());
@@ -1351,7 +1470,7 @@
       wardrobe.history.unshift({
         date: todayKey,
         temp: Math.round(currentWeather.temp),
-        style: combo.targetStyle,
+        style: combo.targetStyle || currentRecommendation?.targetStyle || '',
         itemIds: items.map((i) => i.id),
         names: items.map((i) => i.name)
       });
@@ -1359,6 +1478,110 @@
       saveWardrobe();
       renderHistory();
       showToast('오늘의 착용 코디로 기록했습니다.');
+    });
+
+    $('favComboBtn')?.addEventListener('click', () => {
+      const combo = getActiveCombo();
+      if (!combo) return;
+      const sig = combo.signature || Engine.buildComboSignature(combo);
+      wardrobe.favorites = Array.isArray(wardrobe.favorites) ? wardrobe.favorites : [];
+      const existsIdx = wardrobe.favorites.findIndex((f) => f.signature === sig);
+      if (existsIdx >= 0) {
+        wardrobe.favorites.splice(existsIdx, 1);
+        pinnedFavoriteCombo = null;
+        saveWardrobe();
+        renderAll();
+        showToast('최애 코디 즐겨찾기에서 해제했습니다.');
+      } else {
+        const slots = [combo.outer, combo.top, combo.bottom, combo.shoes].filter(Boolean);
+        wardrobe.favorites.unshift({
+          signature: sig,
+          itemIds: {
+            outer: combo.outer?.id || null,
+            top: combo.top?.id || null,
+            bottom: combo.bottom?.id || null,
+            shoes: combo.shoes?.id || null
+          },
+          names: slots.map((i) => i.name),
+          createdAt: new Date().toISOString()
+        });
+        saveWardrobe();
+        renderAll();
+        showToast('★ 최애 코디로 저장했습니다! 앞으로 이 조합이 우선 추천됩니다.');
+      }
+    });
+
+    $('blockComboBtn')?.addEventListener('click', () => {
+      const combo = getActiveCombo();
+      if (!combo) return;
+      const sig = combo.signature || Engine.buildComboSignature(combo);
+      const slots = [combo.outer, combo.top, combo.bottom, combo.shoes].filter(Boolean);
+      wardrobe.blockedCombos = Array.isArray(wardrobe.blockedCombos) ? wardrobe.blockedCombos : [];
+      if (!wardrobe.blockedCombos.some((b) => b.signature === sig)) {
+        wardrobe.blockedCombos.unshift({
+          signature: sig,
+          names: slots.map((i) => i.name),
+          createdAt: new Date().toISOString()
+        });
+      }
+      // Also remove from favorites if previously favorited
+      wardrobe.favorites = (wardrobe.favorites || []).filter((f) => f.signature !== sig);
+      pinnedFavoriteCombo = null;
+      comboIndex = 0;
+      saveWardrobe();
+      renderAll();
+      showToast('이 조합을 금지 목록에 추가했습니다. ([설정 · 공유]에서 언제든 해제 가능)');
+    });
+
+    $('favoritesList')?.addEventListener('click', (e) => {
+      const applyBtn = e.target.closest('.apply-fav-btn');
+      if (applyBtn) {
+        const fav = (wardrobe.favorites || []).find((f) => f.signature === applyBtn.dataset.sig);
+        if (!fav) return;
+        const byId = (id) => (id ? wardrobe.items.find((i) => i.id === id) || null : null);
+        pinnedFavoriteCombo = {
+          signature: fav.signature,
+          isFavorite: true,
+          outer: byId(fav.itemIds?.outer),
+          top: byId(fav.itemIds?.top),
+          bottom: byId(fav.itemIds?.bottom),
+          shoes: byId(fav.itemIds?.shoes),
+          acc: currentRecommendation?.combos?.[0]?.acc || null,
+          targetStyle: currentRecommendation?.targetStyle || '최애',
+          reason: (fav.names || []).join(' + ')
+        };
+        renderHomeView();
+        renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
+        renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
+        showToast('★ 선택한 최애 코디를 적용했습니다.');
+        return;
+      }
+      const delBtn = e.target.closest('.del-fav-btn');
+      if (delBtn) {
+        wardrobe.favorites = (wardrobe.favorites || []).filter((f) => f.signature !== delBtn.dataset.sig);
+        if (pinnedFavoriteCombo?.signature === delBtn.dataset.sig) pinnedFavoriteCombo = null;
+        saveWardrobe();
+        renderAll();
+        showToast('최애 코디를 삭제했습니다.');
+      }
+    });
+
+    $('blockedCombosList')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.unblock-btn');
+      if (!btn) return;
+      wardrobe.blockedCombos = (wardrobe.blockedCombos || []).filter((b) => b.signature !== btn.dataset.sig);
+      saveWardrobe();
+      renderAll();
+      showToast('조합 금지를 해제했습니다.');
+    });
+
+    $('clearBlockedBtn')?.addEventListener('click', () => {
+      if (!(wardrobe.blockedCombos || []).length) return;
+      if (!confirm('금지된 코디 조합을 모두 해제할까요?')) return;
+      wardrobe.blockedCombos = [];
+      saveWardrobe();
+      renderAll();
+      showToast('금지된 조합을 모두 해제했습니다.');
     });
 
     // Closet controls

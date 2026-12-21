@@ -442,9 +442,9 @@ function getYesterdayIds(history) {
   return ids;
 }
 
-function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds) {
+function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTempOverride) {
   if (!item || item.available === false) return -9999;
-  const effTemp = weather.feelsLike ?? weather.temp;
+  const effTemp = effTempOverride !== undefined ? effTempOverride : (weather.feelsLike ?? weather.temp);
   let score = 50;
 
   if (effTemp >= item.minTemp && effTemp <= item.maxTemp) {
@@ -489,27 +489,38 @@ function recommendOutfits(wardrobe, weather, modeOverride) {
   const settings = wardrobe.settings || {};
   const targetStyle = getTargetStyle(modeOverride || settings.mode || "auto");
   const avoidYesterday = settings.avoidYesterday !== false;
-  const yesterdayIds = avoidYesterday ? getYesterdayIds(wardrobe.history) : new Set();
+  const tempSensitivity = Number(settings.tempSensitivity ?? 0) || 0;
+  const wearInnerwear = !!settings.wearInnerwear;
+  const strictRainFilter = settings.strictRainFilter !== false;
 
-  const effTemp = weather.feelsLike ?? weather.temp;
-  const diurnalRange = (weather.maxTemp ?? effTemp) - (weather.minTemp ?? effTemp);
+  const yesterdayIds = avoidYesterday ? getYesterdayIds(wardrobe.history) : new Set();
+  const favoriteSigs = new Set((wardrobe.favorites || []).map((f) => f.signature).filter(Boolean));
+  const blockedSigs = new Set((wardrobe.blockedCombos || []).map((b) => b.signature).filter(Boolean));
+
+  const baseFeels = weather.feelsLike ?? weather.temp;
+  const effTemp = Math.round((baseFeels + tempSensitivity + (wearInnerwear ? 2.5 : 0)) * 10) / 10;
+  const diurnalRange = (weather.maxTemp ?? baseFeels) - (weather.minTemp ?? baseFeels);
   const umbrella = judgeUmbrella(weather);
   const mask = judgeMask(weather);
   const isRainy = umbrella.level === "high" || (weather.precipProb || 0) >= 50;
   const needsOuter = effTemp <= 20 || (effTemp <= 22 && diurnalRange >= 10);
 
   const avail = (wardrobe.items || []).filter((i) => i.available !== false);
+  const filterByRain = (arr) => {
+    if (!isRainy || !strictRainFilter) return arr;
+    const rainSafe = arr.filter((it) => !!it.rainOk);
+    return rainSafe.length > 0 ? rainSafe : arr;
+  };
   const rank = (cat) =>
-    avail
-      .filter((i) => i.category === cat)
-      .map((item) => ({ item, score: scoreItem(item, weather, targetStyle, isRainy, yesterdayIds) }))
+    filterByRain(avail.filter((i) => i.category === cat))
+      .map((item) => ({ item, score: scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTemp) }))
       .filter((x) => x.score > -200)
       .sort((a, b) => b.score - a.score);
 
-  const outers = needsOuter ? rank("outer").slice(0, 4) : [];
-  const tops = rank("top").slice(0, 4);
-  const bottoms = rank("bottom").slice(0, 4);
-  const shoes = rank("shoes").slice(0, 3);
+  const outers = needsOuter ? rank("outer").slice(0, 5) : [];
+  const tops = rank("top").slice(0, 5);
+  const bottoms = rank("bottom").slice(0, 5);
+  const shoes = rank("shoes").slice(0, 4);
   const accs = rank("acc").filter((x) => x.score >= 55).slice(0, 1);
 
   const oCand = outers.length ? outers : [{ item: null, score: 0 }];
@@ -525,8 +536,12 @@ function recommendOutfits(wardrobe, weather, modeOverride) {
         for (const s of sCand) {
           const list = [o.item, t.item, b.item, s.item].filter(Boolean);
           if (!list.length) continue;
-          const total = o.score + t.score + b.score + s.score + scoreColorHarmony(list);
+          const sig = [o.item?.id || "", t.item?.id || "", b.item?.id || "", s.item?.id || ""].join("|");
+          if (blockedSigs.has(sig)) continue;
+          const favBonus = favoriteSigs.has(sig) ? 28 : 0;
+          const total = o.score + t.score + b.score + s.score + scoreColorHarmony(list) + favBonus;
           combos.push({
+            signature: sig,
             outer: o.item,
             top: t.item,
             bottom: b.item,
