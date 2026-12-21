@@ -188,6 +188,8 @@
     }
   }
 
+  let editingCityId = null;
+
   function renderSavedCitiesModalList() {
     const listEl = $('savedCitiesList');
     const countEl = $('savedCityCount');
@@ -197,29 +199,76 @@
     if (countEl) countEl.textContent = list.length;
 
     listEl.innerHTML = list
-      .map(
-        (c, idx) => `
+      .map((c, idx) => {
+        const isEditing = editingCityId === c.id;
+        return `
         <div class="city-row ${c.id === activeId ? 'is-active' : ''}">
           <div class="city-order-btns">
             <button type="button" class="order-btn move-city-up" data-idx="${idx}" title="위로 이동" aria-label="위로 이동" ${idx === 0 ? 'disabled' : ''}>▲</button>
             <button type="button" class="order-btn move-city-down" data-idx="${idx}" title="아래로 이동" aria-label="아래로 이동" ${idx === list.length - 1 ? 'disabled' : ''}>▼</button>
           </div>
           <div class="city-row-info">
-            <div class="city-row-name">${escapeHtml(c.name)}</div>
+            ${
+              isEditing
+                ? `<input type="text" class="field-input city-rename-input" data-id="${escapeHtml(c.id)}" value="${escapeHtml(c.name)}" placeholder="새 별명 입력 (예: 집, 회사)" autocomplete="off" />`
+                : `<div class="city-row-name">${escapeHtml(c.name)}</div>`
+            }
             <div class="city-row-sub">${escapeHtml(c.sub || `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`)}</div>
           </div>
-          <div class="action-row" style="gap:0.35rem; flex-shrink:0;">
-            <button type="button" class="ts-button secondary sm pick-city-btn" data-id="${escapeHtml(c.id)}">선택</button>
-            <button type="button" class="ts-button danger sm del-city-btn" data-id="${escapeHtml(c.id)}">삭제</button>
+          <div class="city-row-actions">
+            ${
+              isEditing
+                ? `<button type="button" class="ts-button sm save-city-rename-btn" data-id="${escapeHtml(c.id)}">저장</button>
+                   <button type="button" class="ts-button secondary sm cancel-city-rename-btn">취소</button>`
+                : `<button type="button" class="ts-button secondary sm rename-city-btn" data-id="${escapeHtml(c.id)}">이름</button>
+                   <button type="button" class="ts-button secondary sm pick-city-btn" data-id="${escapeHtml(c.id)}">선택</button>
+                   <button type="button" class="ts-button danger sm del-city-btn" data-id="${escapeHtml(c.id)}">삭제</button>`
+            }
           </div>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
+
+    if (editingCityId) {
+      const inp = listEl.querySelector('.city-rename-input');
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }
+  }
+
+  function renameSavedCity(cityId, rawName) {
+    const cleanName = String(rawName || '').trim();
+    if (!cleanName) {
+      showToast('지역 이름을 입력해 주세요.');
+      return;
+    }
+    const list = getSavedCities();
+    const target = list.find((c) => c.id === cityId);
+    if (!target) return;
+    const prevName = target.name;
+    target.name = cleanName;
+    if (prevName && prevName !== cleanName && target.sub && !target.sub.includes(prevName)) {
+      target.sub = `${prevName} · ${target.sub}`;
+    }
+    wardrobe.customCities = list;
+    editingCityId = null;
+    renderCitySelect();
+    renderSavedCitiesModalList();
+    if ($('citySelect')?.value === cityId && currentWeather) {
+      currentWeather.city = cleanName;
+      renderAll();
+    }
+    saveWardrobe();
+    showToast(`지역 이름을 "${cleanName}"(으)로 변경했습니다.`);
   }
 
   function openCityModal() {
+    editingCityId = null;
     $('citySearchInput').value = '';
+    if ($('cityCustomLabelInput')) $('cityCustomLabelInput').value = '';
     $('citySearchResults').innerHTML = '';
     $('gpsLabelInput').value = '';
     if ($('gpsPermissionHelp')) {
@@ -2080,7 +2129,16 @@
       if (!btn) return;
       const hit = lastSearchHits[Number(btn.dataset.idx)];
       if (!hit) return;
-      addCustomCity(hit);
+      const customAlias = ($('cityCustomLabelInput')?.value || '').trim();
+      const subText = customAlias && hit.name && !(hit.sub || '').includes(hit.name)
+        ? `${hit.name}${hit.sub ? ` · ${hit.sub}` : ''}`
+        : hit.sub;
+      addCustomCity({
+        name: customAlias || hit.name,
+        sub: subText,
+        lat: hit.lat,
+        lon: hit.lon
+      });
       closeCityModal();
     });
 
@@ -2160,6 +2218,24 @@
         }
         return;
       }
+      const renameBtn = e.target.closest('.rename-city-btn');
+      if (renameBtn) {
+        editingCityId = renameBtn.dataset.id;
+        renderSavedCitiesModalList();
+        return;
+      }
+      const saveRenameBtn = e.target.closest('.save-city-rename-btn');
+      if (saveRenameBtn) {
+        const inp = $('savedCitiesList')?.querySelector('.city-rename-input');
+        renameSavedCity(saveRenameBtn.dataset.id, inp ? inp.value : '');
+        return;
+      }
+      const cancelRenameBtn = e.target.closest('.cancel-city-rename-btn');
+      if (cancelRenameBtn) {
+        editingCityId = null;
+        renderSavedCitiesModalList();
+        return;
+      }
       const pickBtn = e.target.closest('.pick-city-btn');
       if (pickBtn) {
         const id = pickBtn.dataset.id;
@@ -2180,10 +2256,24 @@
         if (wardrobe.settings?.defaultCity === delBtn.dataset.id) {
           wardrobe.settings.defaultCity = wardrobe.customCities[0].id;
         }
+        if (editingCityId === delBtn.dataset.id) editingCityId = null;
         renderCitySelect();
         renderSavedCitiesModalList();
         saveWardrobe();
         if (target) showToast(`"${target.name}" 지역을 삭제했습니다.`);
+      }
+    });
+
+    $('savedCitiesList')?.addEventListener('keydown', (e) => {
+      const inp = e.target.closest('.city-rename-input');
+      if (!inp) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        renameSavedCity(inp.dataset.id, inp.value);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        editingCityId = null;
+        renderSavedCitiesModalList();
       }
     });
 

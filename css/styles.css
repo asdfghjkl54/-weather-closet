@@ -1398,6 +1398,27 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
+.city-rename-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.85rem;
+}
+
+.city-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-shrink: 0;
+}
+
+.city-row-actions .ts-button.sm {
+  padding: 0.25rem 0.52rem;
+  font-size: 0.74rem;
+  min-height: 30px;
+}
+
 .city-order-btns {
   display: flex;
   flex-direction: column;
