@@ -3,7 +3,7 @@
 // icon-color: blue; icon-glyph: tshirt;
 
 /* ============================================================================
- * 오늘의 옷장 · 날씨 연동 비주얼 코디 위젯 (iOS Scriptable)
+ * 오늘의 코디 · 날씨 연동 비주얼 코디 위젯 (iOS Scriptable)
  * - Open-Meteo 무료 API (날씨 + 강수 + 미세먼지 PM10/PM2.5, API 키 불필요)
  * - Supabase 3기기 실시간 동기화 지원 (wardrobe-cloud.json 또는 아래 상수 설정)
  *   → 클라우드 미설정 시 iCloud Drive/Scriptable/wardrobe.json 자동 폴백
