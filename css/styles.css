@@ -618,6 +618,197 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* Section Subheads inside Inspector */
+.section-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.section-subhead h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 630;
+  color: var(--ink);
+}
+
+.section-submeta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 5-Point Lifestyle & Air Quality Actionable List */
+.lifestyle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lifestyle-row {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  padding: 0.62rem 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lifestyle-row.state-ok { border-left-color: var(--signal-ok); }
+.lifestyle-row.state-warn { border-left-color: var(--signal-warn); }
+.lifestyle-row.state-bad { border-left-color: var(--signal-bad); }
+
+.lifestyle-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.lifestyle-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lifestyle-title {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.lifestyle-badge {
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+}
+
+.lifestyle-row.state-ok .lifestyle-badge {
+  background: var(--signal-ok-bg);
+  color: var(--signal-ok);
+}
+
+.lifestyle-row.state-warn .lifestyle-badge {
+  background: var(--signal-warn-bg);
+  color: var(--signal-warn);
+}
+
+.lifestyle-row.state-bad .lifestyle-badge {
+  background: var(--signal-bad-bg);
+  color: var(--signal-bad);
+}
+
+.lifestyle-metric {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--indigo);
+  font-variant-numeric: tabular-nums;
+}
+
+.lifestyle-advice {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  line-height: 1.42;
+}
+
+/* Multi-Source Weather API Comparison Grid (Yr vs KMA vs Open-Meteo) */
+.api-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.api-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.62rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.api-card.is-primary {
+  border-color: var(--indigo);
+  box-shadow: inset 0 0 0 1px var(--indigo);
+}
+
+.api-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.api-card-name {
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.api-card-tag {
+  font-size: 0.66rem;
+  font-weight: 650;
+  color: var(--indigo);
+  background: #edf3f9;
+  padding: 0.06rem 0.32rem;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.api-card-temp {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.api-card-meta {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.api-card-btn {
+  margin-top: 0.25rem;
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--indigo);
+  text-decoration: underline;
+  padding: 0;
+}
+
+/* PWA Magic Paste Box */
+.magic-paste-box {
+  padding: 0.75rem 0.85rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+}
+
+.magic-paste-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 630;
+  color: var(--indigo);
+  margin-bottom: 0.4rem;
+}
+
 /* Closet Table / Grid */
 .closet-controls {
   display: flex;
@@ -1176,6 +1367,10 @@ select:focus-visible {
   .lookbook-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.65rem;
+  }
+
+  .api-compare-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

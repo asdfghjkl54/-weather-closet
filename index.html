@@ -63,7 +63,7 @@
         <button class="view-tab" role="tab" aria-selected="true" aria-controls="view-home" data-view="home">오늘 코디</button>
         <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-closet" data-view="closet">내 옷장 (<span id="tabClosetCount">0</span>)</button>
         <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-widget" data-view="widget">위젯 미리보기</button>
-        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">클라우드 동기화</button>
+        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">클라우드·API 설정</button>
       </div>
       <div class="scenario-bar">
         <label for="scenarioSelect">날씨 조건</label>
@@ -103,11 +103,11 @@
             <p id="generalTipText" style="margin:0.9rem 0 0; font-size:0.84rem; color:var(--ink-muted);"></p>
           </div>
 
-          <!-- Right Inspector: Advisories & Live Visual Widget Effect -->
-          <aside class="panel-warm" aria-label="우산·마스크 판단 및 위젯 연동 미리보기">
+          <!-- Right Inspector: Weather Comparison, Air/Lifestyle 5-Point Checks & Widget -->
+          <aside class="panel-warm" aria-label="날씨 API 비교, 공기질·생활 판단 및 위젯 미리보기">
             <div class="panel-head">
-              <h2>외출 준비 판단</h2>
-              <span id="weatherConditionText" style="font-size:0.84rem; color:var(--ink-muted);">--</span>
+              <h2>외출 · 공기질 판단</h2>
+              <span id="weatherConditionText" style="font-size:0.82rem; color:var(--ink-muted);">--</span>
             </div>
 
             <div class="evidence-grid">
@@ -117,13 +117,27 @@
                 <div class="evidence-metric">강수확률 --%</div>
               </div>
               <div id="maskBox" class="evidence-box">
-                <div class="evidence-label">마스크 (환경부 기준)</div>
+                <div class="evidence-label">공기질 (US AQI · 환경부)</div>
                 <div class="evidence-decision">확인 중</div>
                 <div class="evidence-metric">PM10 -- · PM2.5 --</div>
               </div>
             </div>
 
-            <div class="panel-head" style="margin-top:0.5rem; margin-bottom:0.65rem;">
+            <!-- 5 Lifestyle & Air Quality Actionable Judgments -->
+            <div class="section-subhead">
+              <h3>생활 · 외출 행동 가이드</h3>
+              <span id="airBasisNote" class="section-submeta">US AQI + 한국 환경부 4단계</span>
+            </div>
+            <div id="lifestyleList" class="lifestyle-list" aria-live="polite"></div>
+
+            <!-- Multi-Source Weather API Comparison (Yr vs KMA vs Open-Meteo) -->
+            <div class="section-subhead" style="margin-top:1.05rem;">
+              <h3>날씨 API 비교 (Yr · 기상청 · Open-Meteo)</h3>
+              <span id="compareDeltaText" class="section-submeta">--</span>
+            </div>
+            <div id="weatherCompareBox" class="api-compare-grid"></div>
+
+            <div class="panel-head" style="margin-top:1.05rem; margin-bottom:0.65rem;">
               <h2 style="font-size:0.98rem;">아이폰 위젯 반영 (Medium)</h2>
               <button id="jumpWidgetBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.25rem 0.6rem; font-size:0.8rem;">크기·테마 바꾸기</button>
             </div>
@@ -192,7 +206,7 @@
         </div>
       </section>
 
-      <!-- VIEW 4: CLOUD SYNC (SUPABASE 3-DEVICE) & BACKUP -->
+      <!-- VIEW 4: CLOUD SYNC, WEATHER API & BACKUP -->
       <section id="view-sync" class="view" role="tabpanel" hidden>
         <div class="sync-grid">
           <!-- Primary: Supabase 3-Device Real-time Sync -->
@@ -204,6 +218,15 @@
             <p class="panel-note">
               현재 PC · 개인 노트북 · 아이폰(PWA) · Scriptable 위젯이 <strong>같은 옷장과 실물 사진</strong>을 실시간으로 공유합니다.
             </p>
+
+            <!-- PWA Convenience: One-paste Magic Link Connect -->
+            <div class="magic-paste-box">
+              <label for="magicLinkPasteInput" class="magic-paste-label">아이폰 홈 화면 앱 / 새 기기 1초 연결 (링크 붙여넣기)</label>
+              <div class="input-with-btn">
+                <input id="magicLinkPasteInput" class="field-input" style="flex:1;" type="text" placeholder="복사한 다른 기기 연결 링크(#sync=...) 붙여넣기" autocomplete="off" />
+                <button id="applyMagicLinkBtn" type="button" class="ts-button sm">1초 연결</button>
+              </div>
+            </div>
 
             <form id="cloudConfigForm" class="cloud-form">
               <div class="form-group">
@@ -235,7 +258,7 @@
             <div id="multiDeviceTools" class="multi-device-box" hidden>
               <div class="multi-device-title">다른 기기(노트북 · 아이폰) 1초 연결</div>
               <p style="margin:0 0 0.65rem; font-size:0.82rem; color:var(--ink-muted);">
-                호스팅된 앱 주소에서 아래 링크를 복사해 노트북이나 아이폰에 보내 열면 별도 입력 없이 즉시 연결됩니다.
+                아래 링크를 복사해 노트북/아이폰에서 열거나, 아이폰 홈 화면 앱 위쪽 [1초 연결] 칸에 붙여넣으면 Supabase + 기상청 키가 한 번에 적용됩니다.
               </p>
               <div class="action-row">
                 <button id="copyMagicLinkBtn" type="button" class="ts-button secondary sm">다른 기기 연결 링크 복사</button>
@@ -244,20 +267,46 @@
             </div>
           </div>
 
-          <!-- Right: Supabase 3-Minute Setup + Scriptable Guide -->
+          <!-- Right: Weather API Settings (Yr + KMA + Open-Meteo) -->
           <div class="panel-warm">
             <div class="panel-head">
-              <h2>무료 Supabase 연결 &amp; 위젯 설정 순서</h2>
+              <h2>날씨 API 설정 (Yr · 기상청 · Open-Meteo)</h2>
               <button id="copySqlBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.25rem 0.6rem; font-size:0.8rem;">SQL 복사</button>
             </div>
-            <ol class="steps-ol">
-              <li><a href="https://supabase.com" target="_blank" rel="noopener" style="color:var(--indigo); font-weight:600;">supabase.com</a> 무료 프로젝트 생성 후 <strong>SQL Editor</strong>에 <code>supabase-setup.sql</code> 내용을 붙여넣고 <strong>Run</strong>을 누릅니다.</li>
-              <li><strong>Project Settings → API</strong>에서 <code>Project URL</code>과 <code>anon public</code> 키를 복사해 왼쪽에 입력하고 <strong>연결 및 동기화</strong>를 누릅니다.</li>
-              <li><code>weather-widget</code> 폴더를 GitHub Pages / Cloudflare Pages 등에 올린 뒤, 왼쪽의 <strong>다른 기기 연결 링크</strong>를 노트북과 아이폰 Safari에서 엽니다.</li>
-              <li>아이폰 위젯 연동: 왼쪽의 <strong>Scriptable 설정 파일 저장</strong>으로 받은 <code>wardrobe-cloud.json</code>과 <code>weather-outfit-widget.js</code>를 <strong>iCloud Drive → Scriptable</strong> 폴더에 넣으면 끝납니다.</li>
+            <p class="panel-note">
+              <strong>Yr (MET Norway)</strong>와 <strong>Open-Meteo (날씨 + US AQI·황사)</strong>는 키 없이 즉시 비교됩니다. <strong>공공데이터포털 기상청 단기예보 키</strong>를 넣으면 기상청 실측 기온·예보까지 3개 소스를 나란히 비교합니다.
+            </p>
+
+            <form id="weatherApiForm">
+              <div class="form-group">
+                <label for="primaryWeatherSource">코디 추천 기준 날씨 소스</label>
+                <select id="primaryWeatherSource" class="field-select" style="width:100%;">
+                  <option value="auto">자동 (기상청 우선 → Yr → Open-Meteo)</option>
+                  <option value="yr">Yr (MET Norway) 기준</option>
+                  <option value="kma">기상청 (KMA 공공데이터) 기준</option>
+                  <option value="openMeteo">Open-Meteo 기준</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="kmaApiKeyInput">기상청 단기예보 API 인증키 (선택 · 무료)</label>
+                <input id="kmaApiKeyInput" class="field-input" style="width:100%;" type="password" placeholder="공공데이터포털 Encoding 또는 Decoding 키 붙여넣기" autocomplete="off" />
+              </div>
+              <div class="action-row" style="margin-bottom:0.75rem;">
+                <button type="submit" class="ts-button sm">API 설정 저장 및 재조회</button>
+                <button id="clearKmaKeyBtn" type="button" class="ts-button secondary sm">기상청 키 삭제</button>
+              </div>
+            </form>
+            <p id="kmaKeyStatus" style="margin:0 0 1rem; font-size:0.82rem; color:var(--ink-muted);">
+              기상청 키 미입력 — 현재 Yr (MET Norway) + Open-Meteo 2개 소스로 실시간 비교 중입니다.
+            </p>
+
+            <ol class="steps-ol" style="padding-top:0.85rem; border-top:1px solid var(--line);">
+              <li><a href="https://www.data.go.kr/data/15084084/openapi.do" target="_blank" rel="noopener" style="color:var(--indigo); font-weight:600;">공공데이터포털 기상청 단기예보</a>에서 무료 <strong>활용신청</strong> 후 일반 인증키 복사.</li>
+              <li>위 입력칸에 붙여넣고 <strong>저장 및 재조회</strong>를 누르면 초단기실황(실측 기온·습도·풍속)과 단기예보가 Yr와 나란히 비교됩니다.</li>
+              <li>아이폰 위젯: <code>wardrobe-cloud.json</code>과 <code>weather-outfit-widget.js</code>를 <strong>iCloud Drive → Scriptable</strong>에 복사.</li>
             </ol>
 
-            <div style="margin-top:1.1rem; padding-top:0.9rem; border-top:1px solid var(--line);">
+            <div style="margin-top:0.95rem; padding-top:0.85rem; border-top:1px solid var(--line);">
               <label class="check-label">
                 <input type="checkbox" id="avoidYesterdayChk" checked />
                 어제 입은 옷 중복 추천 방지 (착용 기록 반영)
@@ -414,6 +463,7 @@
   <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
 
   <script src="js/outfit-engine.js"></script>
+  <script src="js/weather-providers.js"></script>
   <script src="js/garment-illustrations.js"></script>
   <script src="js/cloud-sync.js"></script>
   <script src="js/app.js"></script>

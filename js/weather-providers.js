@@ -1,0 +1,758 @@
+/* ============================================================================
+ * Multi-Source Weather Provider & Air Quality / Lifestyle Advisory Engine
+ * - Yr (MET Norway Locationforecast 2.0, CORS enabled, No API key required)
+ * - KMA (Korea Meteorological Administration apis.data.go.kr, optional free key)
+ * - Open-Meteo (Global forecast + Air Quality: US AQI, PM10, PM2.5, Dust)
+ * - Evaluates US AQI + Korea MOE 4-tier standards + 5 actionable lifestyle checks:
+ *   1) Kids outdoor play  2) Mask  3) Outdoor running  4) Indoor ventilation
+ *   5) Yellow dust / China-origin PM & long outdoor stay caution
+ * ============================================================================ */
+(function (global) {
+  'use strict';
+
+  const API_CFG_KEY = 'weather_closet_api_cfg_v1';
+
+  function loadApiConfig() {
+    try {
+      const raw = localStorage.getItem(API_CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          kmaKey: String(parsed.kmaKey || '').trim(),
+          primarySource: parsed.primarySource || 'auto' // 'auto' | 'yr' | 'kma' | 'openMeteo'
+        };
+      }
+    } catch (_) {}
+    return { kmaKey: '', primarySource: 'auto' };
+  }
+
+  function saveApiConfig(partial) {
+    const cur = loadApiConfig();
+    const next = {
+      kmaKey: partial.kmaKey !== undefined ? String(partial.kmaKey || '').trim() : cur.kmaKey,
+      primarySource: partial.primarySource !== undefined ? partial.primarySource : cur.primarySource
+    };
+    localStorage.setItem(API_CFG_KEY, JSON.stringify(next));
+    return next;
+  }
+
+  // -------------------- Meteorological Helpers --------------------
+
+  function calcFeelsLike(tempC, humidityPct, windKmh) {
+    const t = Number(tempC);
+    const rh = Number(humidityPct ?? 50);
+    const v = Math.max(0, Number(windKmh ?? 5));
+    // Wind chill (<= 10°C and wind > 4.8 km/h)
+    if (t <= 10 && v > 4.8) {
+      const wc = 13.12 + 0.6215 * t - 11.37 * Math.pow(v, 0.16) + 0.3965 * t * Math.pow(v, 0.16);
+      return Math.round(wc * 10) / 10;
+    }
+    // Heat index (>= 27°C and RH >= 40%)
+    if (t >= 27 && rh >= 40) {
+      const hi =
+        -8.78469475556 +
+        1.61139411 * t +
+        2.33854883889 * rh -
+        0.14611605 * t * rh -
+        0.012308094 * t * t -
+        0.0164248277778 * rh * rh +
+        0.002211732 * t * t * rh +
+        0.00072546 * t * rh * rh -
+        0.000003582 * t * t * rh * rh;
+      return Math.round(hi * 10) / 10;
+    }
+    return Math.round(t * 10) / 10;
+  }
+
+  function formatWindDir(deg) {
+    if (deg === null || deg === undefined || Number.isNaN(Number(deg))) return '정보 없음';
+    const d = ((Number(deg) % 360) + 360) % 360;
+    const dirs = ['북풍', '북북동풍', '북동풍', '동북동풍', '동풍', '동남동풍', '남동풍', '남남동풍', '남풍', '남남서풍', '남서풍', '서남서풍', '서풍', '서북서풍', '북서풍', '북북서풍'];
+    return dirs[Math.round(d / 22.5) % 16];
+  }
+
+  function isWesterlyInflow(deg) {
+    if (deg === null || deg === undefined || Number.isNaN(Number(deg))) return false;
+    const d = ((Number(deg) % 360) + 360) % 360;
+    // West / Northwest / Southwest winds (225° ~ 335°) typically carry continental dust/PM into Korea
+    return d >= 225 && d <= 335;
+  }
+
+  // Standard US EPA AQI calculator (fallback for simulations when us_aqi is not fetched)
+  function calcUsAqiFromPm(pm25, pm10) {
+    const bp25 = [
+      [0, 9.0, 0, 50],
+      [9.1, 35.4, 51, 100],
+      [35.5, 55.4, 101, 150],
+      [55.5, 125.4, 151, 200],
+      [125.5, 225.4, 201, 300],
+      [225.5, 500.4, 301, 500]
+    ];
+    const bp10 = [
+      [0, 54, 0, 50],
+      [55, 154, 51, 100],
+      [155, 254, 101, 150],
+      [255, 354, 151, 200],
+      [355, 424, 201, 300],
+      [425, 604, 301, 500]
+    ];
+    const sub = (val, bps) => {
+      if (val === null || val === undefined) return 0;
+      const c = Math.max(0, Number(val));
+      for (const [cl, ch, il, ih] of bps) {
+        if (c <= ch) return Math.round(((ih - il) / (ch - cl)) * (c - cl) + il);
+      }
+      return 500;
+    };
+    return Math.max(sub(pm25, bp25), sub(pm10, bp10));
+  }
+
+  function yrSymbolToWmo(sym) {
+    const s = String(sym || '').toLowerCase();
+    if (s.includes('thunder')) return 95;
+    if (s.includes('snow') || s.includes('sleet')) return 73;
+    if (s.includes('rainshowers')) return 80;
+    if (s.includes('rain') || s.includes('drizzle')) return 61;
+    if (s.includes('fog')) return 45;
+    if (s.includes('clearsky')) return 0;
+    if (s.includes('fair') || s.includes('partlycloudy')) return 2;
+    return 3;
+  }
+
+  function kmaSkyPtyToWmo(sky, pty) {
+    const p = Number(pty || 0);
+    if (p === 1 || p === 5) return 61; // 비 / 빗방울
+    if (p === 2 || p === 6) return 71; // 비/눈
+    if (p === 3 || p === 7) return 73; // 눈
+    if (p === 4) return 80; // 소나기
+    const s = Number(sky || 1);
+    if (s <= 1) return 0; // 맑음
+    if (s <= 3) return 2; // 구름많음
+    return 3; // 흐림
+  }
+
+  // Official KMA Lambert Conformal Conic projection (lat/lon -> nx/ny)
+  function latLonToKmaGrid(lat, lon) {
+    const RE = 6371.00877;
+    const GRID = 5.0;
+    const SLAT1 = 30.0;
+    const SLAT2 = 60.0;
+    const OLON = 126.0;
+    const OLAT = 38.0;
+    const XO = 43;
+    const YO = 136;
+    const DEGRAD = Math.PI / 180.0;
+
+    const re = RE / GRID;
+    const slat1 = SLAT1 * DEGRAD;
+    const slat2 = SLAT2 * DEGRAD;
+    const olon = OLON * DEGRAD;
+    const olat = OLAT * DEGRAD;
+
+    let sn = Math.tan(Math.PI * 0.25 + slat2 * 0.5) / Math.tan(Math.PI * 0.25 + slat1 * 0.5);
+    sn = Math.log(Math.cos(slat1) / Math.cos(slat2)) / Math.log(sn);
+    let sf = Math.tan(Math.PI * 0.25 + slat1 * 0.5);
+    sf = (Math.pow(sf, sn) * Math.cos(slat1)) / sn;
+    let ro = Math.tan(Math.PI * 0.25 + olat * 0.5);
+    ro = (re * sf) / Math.pow(ro, sn);
+
+    let ra = Math.tan(Math.PI * 0.25 + lat * DEGRAD * 0.5);
+    ra = (re * sf) / Math.pow(ra, sn);
+    let theta = lon * DEGRAD - olon;
+    if (theta > Math.PI) theta -= 2.0 * Math.PI;
+    if (theta < -Math.PI) theta += 2.0 * Math.PI;
+    theta *= sn;
+
+    return {
+      nx: Math.floor(ra * Math.sin(theta) + XO + 0.5),
+      ny: Math.floor(ro - ra * Math.cos(theta) + YO + 0.5)
+    };
+  }
+
+  function getKstNow() {
+    const now = new Date();
+    const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+    return new Date(utcMs + 9 * 3600000);
+  }
+
+  function fmtYmd(d) {
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function getKmaNcstBase(kst) {
+    const d = new Date(kst.getTime());
+    if (d.getMinutes() < 40) d.setHours(d.getHours() - 1);
+    return { base_date: fmtYmd(d), base_time: `${String(d.getHours()).padStart(2, '0')}00` };
+  }
+
+  function getKmaVilageBase(kst) {
+    const d = new Date(kst.getTime());
+    const hhmm = d.getHours() * 100 + d.getMinutes();
+    const slots = [210, 510, 810, 1110, 1410, 1710, 2010, 2310];
+    const bases = ['0200', '0500', '0800', '1100', '1400', '1700', '2000', '2300'];
+    let chosen = null;
+    for (let i = slots.length - 1; i >= 0; i--) {
+      if (hhmm >= slots[i]) {
+        chosen = bases[i];
+        break;
+      }
+    }
+    if (!chosen) {
+      d.setDate(d.getDate() - 1);
+      chosen = '2300';
+    }
+    return { base_date: fmtYmd(d), base_time: chosen };
+  }
+
+  // -------------------- Individual Providers --------------------
+
+  async function fetchOpenMeteo(lat, lon) {
+    const weatherUrl =
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
+      `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum` +
+      `&timezone=Asia%2FSeoul&forecast_days=1`;
+
+    const airUrl =
+      `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}` +
+      `&current=us_aqi,pm10,pm2_5,dust,ozone,nitrogen_dioxide&timezone=Asia%2FSeoul`;
+
+    const [wRes, aRes] = await Promise.all([fetch(weatherUrl), fetch(airUrl)]);
+    if (!wRes.ok) throw new Error(`Open-Meteo HTTP ${wRes.status}`);
+    const wData = await wRes.json();
+    const aData = aRes.ok ? await aRes.json() : null;
+
+    const cur = wData.current || {};
+    const daily = wData.daily || {};
+    const air = (aData && aData.current) || {};
+
+    return {
+      id: 'openMeteo',
+      name: 'Open-Meteo',
+      status: 'ok',
+      temp: Math.round((cur.temperature_2m ?? 15) * 10) / 10,
+      feelsLike: Math.round((cur.apparent_temperature ?? cur.temperature_2m ?? 15) * 10) / 10,
+      minTemp: Math.round((daily.temperature_2m_min?.[0] ?? (cur.temperature_2m - 4)) * 10) / 10,
+      maxTemp: Math.round((daily.temperature_2m_max?.[0] ?? (cur.temperature_2m + 4)) * 10) / 10,
+      weatherCode: cur.weather_code ?? 0,
+      precipProb: daily.precipitation_probability_max?.[0] ?? 0,
+      precipMm: Math.round((daily.precipitation_sum?.[0] ?? cur.precipitation ?? 0) * 10) / 10,
+      humidity: Math.round(cur.relative_humidity_2m ?? 50),
+      windSpeed: Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
+      windDir: cur.wind_direction_10m ?? null,
+      air: {
+        usAqi: air.us_aqi ?? calcUsAqiFromPm(air.pm2_5, air.pm10),
+        pm10: Math.round((air.pm10 ?? 25) * 10) / 10,
+        pm25: Math.round((air.pm2_5 ?? 12) * 10) / 10,
+        dust: Math.round((air.dust ?? 0) * 10) / 10,
+        ozone: air.ozone ?? null,
+        no2: air.nitrogen_dioxide ?? null
+      }
+    };
+  }
+
+  async function fetchYrMetNorway(lat, lon) {
+    const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${Number(lat).toFixed(4)}&lon=${Number(lon).toFixed(4)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Yr HTTP ${res.status}`);
+    const data = await res.json();
+    const series = data?.properties?.timeseries;
+    if (!Array.isArray(series) || series.length === 0) throw new Error('Yr 빈 응답');
+
+    const nowEntry = series[0];
+    const details = nowEntry.data?.instant?.details || {};
+    const temp = Math.round((details.air_temperature ?? 15) * 10) / 10;
+    const humidity = Math.round(details.relative_humidity ?? 50);
+    const windMs = details.wind_speed ?? 1.5;
+    const windKmh = Math.round(windMs * 3.6 * 10) / 10;
+    const windDir = details.wind_from_direction ?? null;
+
+    const sym =
+      nowEntry.data?.next_1_hours?.summary?.symbol_code ||
+      nowEntry.data?.next_6_hours?.summary?.symbol_code ||
+      nowEntry.data?.next_12_hours?.summary?.symbol_code ||
+      'cloudy';
+
+    // Compute next 24h min/max temp and total precipitation
+    const next24 = series.slice(0, 24);
+    const temps = next24
+      .map((e) => e.data?.instant?.details?.air_temperature)
+      .filter((v) => typeof v === 'number');
+    const minTemp = temps.length ? Math.round(Math.min(...temps) * 10) / 10 : Math.round((temp - 4) * 10) / 10;
+    const maxTemp = temps.length ? Math.round(Math.max(...temps) * 10) / 10 : Math.round((temp + 4) * 10) / 10;
+
+    let precipMm = 0;
+    let rainHours = 0;
+    next24.forEach((e) => {
+      const p1 = e.data?.next_1_hours?.details?.precipitation_amount;
+      if (typeof p1 === 'number') {
+        precipMm += p1;
+        if (p1 >= 0.2) rainHours++;
+      }
+    });
+    precipMm = Math.round(precipMm * 10) / 10;
+    const approxProb = precipMm >= 2 ? Math.min(95, 55 + rainHours * 8) : precipMm > 0 ? Math.min(60, 25 + rainHours * 10) : 5;
+
+    return {
+      id: 'yr',
+      name: 'Yr (MET Norway)',
+      status: 'ok',
+      temp,
+      feelsLike: calcFeelsLike(temp, humidity, windKmh),
+      minTemp,
+      maxTemp,
+      weatherCode: yrSymbolToWmo(sym),
+      precipProb: approxProb,
+      precipMm,
+      humidity,
+      windSpeed: windKmh,
+      windDir,
+      symbolCode: sym
+    };
+  }
+
+  async function fetchKmaDirect(lat, lon, rawKey) {
+    const key = String(rawKey || '').trim();
+    if (!key) {
+      return { id: 'kma', name: '기상청 (KMA)', status: 'no-key', error: '공공데이터포털 인증키 미설정' };
+    }
+    const encodedKey = key.includes('%') ? key : encodeURIComponent(key);
+    const { nx, ny } = latLonToKmaGrid(lat, lon);
+    const kst = getKstNow();
+    const ncstBase = getKmaNcstBase(kst);
+    const vilBase = getKmaVilageBase(kst);
+
+    const ncstUrl =
+      `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst` +
+      `?serviceKey=${encodedKey}&pageNo=1&numOfRows=20&dataType=JSON` +
+      `&base_date=${ncstBase.base_date}&base_time=${ncstBase.base_time}&nx=${nx}&ny=${ny}`;
+
+    const vilUrl =
+      `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst` +
+      `?serviceKey=${encodedKey}&pageNo=1&numOfRows=260&dataType=JSON` +
+      `&base_date=${vilBase.base_date}&base_time=${vilBase.base_time}&nx=${nx}&ny=${ny}`;
+
+    const [nRes, vRes] = await Promise.all([fetch(ncstUrl), fetch(vilUrl)]);
+    if (!nRes.ok) throw new Error(`기상청 실황 HTTP ${nRes.status}`);
+    const nJson = await nRes.json();
+    const nCode = nJson?.response?.header?.resultCode;
+    if (nCode && nCode !== '00') {
+      throw new Error(nJson?.response?.header?.resultMsg || `기상청 오류 ${nCode}`);
+    }
+
+    const ncstItems = nJson?.response?.body?.items?.item || [];
+    const ncstMap = {};
+    ncstItems.forEach((it) => {
+      ncstMap[it.category] = it.obsrValue;
+    });
+
+    const temp = Number(ncstMap.T1H);
+    const humidity = Number(ncstMap.REH ?? 50);
+    const windMs = Number(ncstMap.WSD ?? 1.5);
+    const windKmh = Math.round(windMs * 3.6 * 10) / 10;
+    const windDir = ncstMap.VEC !== undefined ? Number(ncstMap.VEC) : null;
+    const pty = Number(ncstMap.PTY ?? 0);
+    const rn1 = Number(ncstMap.RN1 ?? 0) || 0;
+
+    let minTemp = null;
+    let maxTemp = null;
+    let maxPop = 0;
+    let sky = 1;
+    let fcstTemps = [];
+
+    if (vRes.ok) {
+      try {
+        const vJson = await vRes.json();
+        const vItems = vJson?.response?.body?.items?.item || [];
+        const todayYmd = fmtYmd(kst);
+        vItems.forEach((it) => {
+          if (it.fcstDate !== todayYmd) return;
+          if (it.category === 'TMN') minTemp = Number(it.fcstValue);
+          if (it.category === 'TMX') maxTemp = Number(it.fcstValue);
+          if (it.category === 'TMP') fcstTemps.push(Number(it.fcstValue));
+          if (it.category === 'POP') maxPop = Math.max(maxPop, Number(it.fcstValue) || 0);
+          if (it.category === 'SKY' && sky === 1) sky = Number(it.fcstValue) || 1;
+        });
+      } catch (_) {}
+    }
+
+    if (minTemp === null) {
+      minTemp = fcstTemps.length ? Math.min(temp, ...fcstTemps) : temp - 4;
+    }
+    if (maxTemp === null) {
+      maxTemp = fcstTemps.length ? Math.max(temp, ...fcstTemps) : temp + 4;
+    }
+
+    return {
+      id: 'kma',
+      name: '기상청 (KMA)',
+      status: 'ok',
+      grid: { nx, ny },
+      temp: Math.round(temp * 10) / 10,
+      feelsLike: calcFeelsLike(temp, humidity, windKmh),
+      minTemp: Math.round(minTemp * 10) / 10,
+      maxTemp: Math.round(maxTemp * 10) / 10,
+      weatherCode: kmaSkyPtyToWmo(sky, pty),
+      precipProb: maxPop,
+      precipMm: Math.round(rn1 * 10) / 10,
+      humidity: Math.round(humidity),
+      windSpeed: windKmh,
+      windDir
+    };
+  }
+
+  // Fetch all weather sources in parallel and merge comparison + primary
+  async function fetchMultiSourceWeather(lat, lon, cityName, apiCfgOverride = null) {
+    const cfg = apiCfgOverride || loadApiConfig();
+    const [omSettled, yrSettled, kmaSettled] = await Promise.allSettled([
+      fetchOpenMeteo(lat, lon),
+      fetchYrMetNorway(lat, lon),
+      fetchKmaDirect(lat, lon, cfg.kmaKey)
+    ]);
+
+    const openMeteo =
+      omSettled.status === 'fulfilled'
+        ? omSettled.value
+        : { id: 'openMeteo', name: 'Open-Meteo', status: 'error', error: omSettled.reason?.message || '조회 실패' };
+
+    const yr =
+      yrSettled.status === 'fulfilled'
+        ? yrSettled.value
+        : { id: 'yr', name: 'Yr (MET Norway)', status: 'error', error: yrSettled.reason?.message || '조회 실패' };
+
+    const kma =
+      kmaSettled.status === 'fulfilled'
+        ? kmaSettled.value
+        : { id: 'kma', name: '기상청 (KMA)', status: 'error', error: kmaSettled.reason?.message || '조회 실패' };
+
+    const activeSources = [kma, yr, openMeteo].filter((s) => s.status === 'ok');
+    if (activeSources.length === 0) {
+      throw new Error('모든 날씨 API 조회에 실패했습니다.');
+    }
+
+    // Choose primary source based on user setting
+    let primary = null;
+    if (cfg.primarySource === 'kma' && kma.status === 'ok') primary = kma;
+    else if (cfg.primarySource === 'yr' && yr.status === 'ok') primary = yr;
+    else if (cfg.primarySource === 'openMeteo' && openMeteo.status === 'ok') primary = openMeteo;
+    else {
+      // 'auto': prefer KMA if key active, else Yr, else Open-Meteo (with averaged temp metadata)
+      primary = kma.status === 'ok' ? kma : yr.status === 'ok' ? yr : openMeteo;
+    }
+
+    // Merge best available air quality (Open-Meteo Air Quality)
+    const air = (openMeteo.status === 'ok' && openMeteo.air) || {
+      usAqi: 42,
+      pm10: 25,
+      pm25: 12,
+      dust: 0
+    };
+
+    const temps = activeSources.map((s) => s.temp);
+    const avgTemp = Math.round((temps.reduce((a, b) => a + b, 0) / temps.length) * 10) / 10;
+    const tempSpread = temps.length >= 2 ? Math.round((Math.max(...temps) - Math.min(...temps)) * 10) / 10 : 0;
+
+    // Prefer Open-Meteo's daily precipProb if Yr only approximated it, unless KMA provided real POP
+    const precipProb =
+      primary.id === 'kma'
+        ? primary.precipProb
+        : openMeteo.status === 'ok'
+          ? Math.max(openMeteo.precipProb || 0, primary.precipProb || 0)
+          : primary.precipProb || 0;
+
+    return {
+      city: cityName || '현재 위치',
+      temp: primary.temp,
+      feelsLike: primary.feelsLike,
+      minTemp: primary.minTemp,
+      maxTemp: primary.maxTemp,
+      weatherCode: primary.weatherCode,
+      precipProb,
+      precipMm: primary.precipMm ?? (openMeteo.status === 'ok' ? openMeteo.precipMm : 0),
+      humidity: primary.humidity ?? 50,
+      windSpeed: primary.windSpeed ?? 5,
+      windDir: primary.windDir ?? (openMeteo.status === 'ok' ? openMeteo.windDir : null),
+      pm10: air.pm10,
+      pm25: air.pm25,
+      usAqi: air.usAqi,
+      dust: air.dust ?? 0,
+      ozone: air.ozone ?? null,
+      no2: air.no2 ?? null,
+      primarySourceId: primary.id,
+      primarySourceName: primary.name,
+      sources: { yr, kma, openMeteo },
+      comparison: {
+        activeCount: activeSources.length,
+        avgTemp,
+        tempSpread
+      },
+      fetchedAt: new Date().toISOString(),
+      isLive: true
+    };
+  }
+
+  // -------------------- Air Quality (US AQI + Korea MOE 4-Tier) & 5 Lifestyle Checks --------------------
+
+  function getKoreaAirGrade(pm10, pm25) {
+    const g10 = pm10 > 150 ? 4 : pm10 > 80 ? 3 : pm10 > 30 ? 2 : 1;
+    const g25 = pm25 > 75 ? 4 : pm25 > 35 ? 3 : pm25 > 15 ? 2 : 1;
+    const grade = Math.max(g10, g25);
+    const meta = {
+      1: { grade: 1, label: '좋음', level: 'ok' },
+      2: { grade: 2, label: '보통', level: 'ok' },
+      3: { grade: 3, label: '나쁨', level: 'warn' },
+      4: { grade: 4, label: '매우나쁨', level: 'bad' }
+    };
+    return meta[grade];
+  }
+
+  function getUsAqiGrade(aqi) {
+    const v = Math.round(Number(aqi ?? 40));
+    if (v <= 50) return { value: v, label: '좋음 (Good)', short: '좋음', level: 'ok', tier: 1 };
+    if (v <= 100) return { value: v, label: '보통 (Moderate)', short: '보통', level: 'ok', tier: 2 };
+    if (v <= 150) return { value: v, label: '민감군 주의 (USG)', short: '나쁨(민감군)', level: 'warn', tier: 3 };
+    if (v <= 200) return { value: v, label: '나쁨 (Unhealthy)', short: '나쁨', level: 'bad', tier: 4 };
+    return { value: v, label: '매우나쁨 (Very Unhealthy)', short: '매우나쁨', level: 'bad', tier: 5 };
+  }
+
+  function evaluateAirAndLifestyle(weather) {
+    const pm10 = Math.round((weather.pm10 ?? 25) * 10) / 10;
+    const pm25 = Math.round((weather.pm25 ?? 12) * 10) / 10;
+    const usAqiVal = weather.usAqi !== undefined && weather.usAqi !== null
+      ? Math.round(weather.usAqi)
+      : calcUsAqiFromPm(pm25, pm10);
+    const dust = Math.round((weather.dust ?? 0) * 10) / 10;
+    const feels = Math.round(weather.feelsLike ?? weather.temp ?? 15);
+    const precipProb = Math.round(weather.precipProb ?? 0);
+    const windKmh = Math.round(weather.windSpeed ?? 5);
+    const windDirText = formatWindDir(weather.windDir);
+    const westerly = isWesterlyInflow(weather.windDir);
+
+    const kr = getKoreaAirGrade(pm10, pm25);
+    const us = getUsAqiGrade(usAqiVal);
+    // Strict combined severity (worst of Korea MOE 4-tier and US AQI mapped to 4-tier)
+    const usMapped4 = us.tier >= 4 ? 4 : us.tier === 3 ? 3 : us.tier === 2 ? 2 : 1;
+    const combinedGrade = Math.max(kr.grade, usMapped4);
+
+    // 1. 아이 외출 가능 여부
+    let kids;
+    if (combinedGrade >= 4 || dust >= 100) {
+      kids = {
+        key: 'kids',
+        title: '아이 외출',
+        badge: '외출 자제',
+        level: 'bad',
+        metric: `AQI ${us.value} · PM2.5 ${pm25} · 체감 ${feels}°C`,
+        advice: '고농도 미세먼지·황사로 어린이 실외 활동을 삼가고 실내 놀이로 대체하세요.'
+      };
+    } else if (combinedGrade === 3 || feels <= -8 || feels >= 33) {
+      const reason =
+        combinedGrade === 3
+          ? '공기질 나쁨/민감군 주의 단계 — 가급적 30분 이내로 줄이고 어린이용 KF80 마스크를 착용하세요.'
+          : feels <= -8
+            ? `체감 ${feels}°C 강추위 — 방한 완전 무장 후 짧은 외출만 권장합니다.`
+            : `체감 ${feels}°C 폭염 — 한낮 외출을 피하고 수분 섭취를 챙기세요.`;
+      kids = {
+        key: 'kids',
+        title: '아이 외출',
+        badge: '단시간 주의',
+        level: 'warn',
+        metric: `AQI ${us.value} · PM2.5 ${pm25} · 체감 ${feels}°C`,
+        advice: reason
+      };
+    } else {
+      kids = {
+        key: 'kids',
+        title: '아이 외출',
+        badge: '외출 가능',
+        level: 'ok',
+        metric: `AQI ${us.value} · PM2.5 ${pm25} · 체감 ${feels}°C`,
+        advice:
+          kr.grade === 1 && us.tier === 1
+            ? '공기가 매우 깨끗해 아이와 야외 산책·놀이터 활동하기 좋은 날입니다.'
+            : '공기질 보통 수준으로 아이 외출 무리 없습니다. (호흡기 민감 아이만 장시간 주의)'
+      };
+    }
+
+    // 2. 마스크 착용 여부
+    let mask;
+    if (combinedGrade >= 4) {
+      mask = {
+        key: 'mask',
+        title: '마스크 착용',
+        badge: 'KF94 필수',
+        level: 'bad',
+        metric: `환경부 ${kr.label} · AQI ${us.value} (PM10 ${pm10} / PM2.5 ${pm25})`,
+        advice: '초미세먼지·US AQI 모두 고농도입니다. 외출 시 KF94 보건용 마스크를 밀착 착용하세요.'
+      };
+    } else if (combinedGrade === 3) {
+      mask = {
+        key: 'mask',
+        title: '마스크 착용',
+        badge: 'KF80+ 권장',
+        level: 'warn',
+        metric: `환경부 ${kr.label} · AQI ${us.value} (PM10 ${pm10} / PM2.5 ${pm25})`,
+        advice: '나쁨·민감군 주의 구간입니다. 출퇴근·도보 이동 시 KF80 이상 마스크 착용을 권장합니다.'
+      };
+    } else if (combinedGrade === 2) {
+      mask = {
+        key: 'mask',
+        title: '마스크 착용',
+        badge: '선택 착용',
+        level: 'ok',
+        metric: `환경부 ${kr.label} · AQI ${us.value} (PM10 ${pm10} / PM2.5 ${pm25})`,
+        advice: '일반인은 착용하지 않아도 됩니다. 비염·천식 등 호흡기 민감군만 예비용으로 챙기세요.'
+      };
+    } else {
+      mask = {
+        key: 'mask',
+        title: '마스크 착용',
+        badge: '착용 불필요',
+        level: 'ok',
+        metric: `환경부 ${kr.label} · AQI ${us.value} (PM10 ${pm10} / PM2.5 ${pm25})`,
+        advice: '한국 환경부·US AQI 모두 좋음 단계로 쾌적합니다. 마스크 없이 외출하세요.'
+      };
+    }
+
+    // 3. 야외 러닝 가능 여부
+    let running;
+    const heavyRain = precipProb >= 70 || (weather.precipMm || 0) >= 3;
+    if (combinedGrade >= 4 || heavyRain || feels <= -10 || feels >= 32) {
+      const why =
+        combinedGrade >= 4
+          ? '호흡량이 큰 러닝 시 미세먼지 흡입 위험이 큽니다. 실내 트레드밀로 대체하세요.'
+          : heavyRain
+            ? `강수확률 ${precipProb}%로 노면이 미끄럽습니다. 실내 운동을 권장합니다.`
+            : `체감 ${feels}°C 극한 기온으로 체온 조절 부담이 큽니다. 실내 러닝을 권장합니다.`;
+      running = {
+        key: 'running',
+        title: '야외 러닝',
+        badge: '실내 권장',
+        level: 'bad',
+        metric: `AQI ${us.value} · 체감 ${feels}°C · 강수 ${precipProb}%`,
+        advice: why
+      };
+    } else if (combinedGrade === 3 || precipProb >= 40 || feels <= -3 || feels >= 28 || windKmh >= 28) {
+      const note =
+        combinedGrade === 3
+          ? '공기질 나쁨/주의 구간 — 고강도 인터벌은 피하고 30분 이내 저강도 조깅이나 실내 운동 권장.'
+          : feels <= -3
+            ? `체감 ${feels}°C로 공기가 차갑습니다. 보온 장갑·넥워머 착용 후 충분히 워밍업하세요.`
+            : feels >= 28
+              ? '더운 날씨 — 이른 아침·해 진 뒤 러닝하고 수분·전해질을 꼭 챙기세요.'
+              : '비·바람 변수가 있으니 방수 바람막이나 짧은 코스로 조절하세요.';
+      running = {
+        key: 'running',
+        title: '야외 러닝',
+        badge: '강도 조절',
+        level: 'warn',
+        metric: `AQI ${us.value} · 체감 ${feels}°C · 풍속 ${windKmh}km/h`,
+        advice: note
+      };
+    } else {
+      running = {
+        key: 'running',
+        title: '야외 러닝',
+        badge: '러닝 적합',
+        level: 'ok',
+        metric: `AQI ${us.value} · 체감 ${feels}°C · 강수 ${precipProb}%`,
+        advice: '공기질과 기온 모두 야외 러닝하기 쾌적한 조건입니다.'
+      };
+    }
+
+    // 4. 실내 환기 가능 여부
+    let ventilation;
+    if (combinedGrade >= 4 || dust >= 80) {
+      ventilation = {
+        key: 'ventilation',
+        title: '실내 환기',
+        badge: '환기 자제',
+        level: 'bad',
+        metric: `PM2.5 ${pm25} · PM10 ${pm10} · 황사 ${dust} µg/m³`,
+        advice: '창문을 닫아두고 공기청정기를 강풍~중풍으로 가동하세요. 조리 시에만 레인지후드+1~2분 최소 환기.'
+      };
+    } else if (combinedGrade === 3 || dust >= 35) {
+      ventilation = {
+        key: 'ventilation',
+        title: '실내 환기',
+        badge: '3~5분 짧게',
+        level: 'warn',
+        metric: `PM2.5 ${pm25} · PM10 ${pm10} · 황사 ${dust} µg/m³`,
+        advice: '이산화탄소 배출용으로 3~5분만 짧게 맞통풍 환기한 뒤 바로 창문을 닫고 공기청정기를 켜세요.'
+      };
+    } else {
+      ventilation = {
+        key: 'ventilation',
+        title: '실내 환기',
+        badge: '자연환기 가능',
+        level: 'ok',
+        metric: `PM2.5 ${pm25} · PM10 ${pm10} · 황사 ${dust} µg/m³`,
+        advice:
+          kr.grade === 1
+            ? '바깥 공기가 매우 좋습니다. 20~30분 이상 충분히 맞통풍 자연환기하세요.'
+            : '10~20분 맞통풍 자연환기하기 무난합니다. (환기 후 공기청정기 약풍 유지)'
+      };
+    }
+
+    // 5. 황사 · 중국발 미세먼지 / 장시간 외출 자제 판단
+    let yellowDust;
+    const isDustHigh = dust >= 80 || pm10 >= 150;
+    const isChinaPmFlow = (westerly && (pm25 > 35 || pm10 > 80 || dust >= 30)) || pm25 > 75;
+    if (isDustHigh || combinedGrade >= 4) {
+      yellowDust = {
+        key: 'yellowDust',
+        title: '황사·장시간 외출',
+        badge: '장시간 자제',
+        level: 'bad',
+        metric: `황사 ${dust} µg/m³ · PM10 ${pm10} · PM2.5 ${pm25} · ${windDirText}`,
+        advice: westerly
+          ? `${windDirText} 타고 황사·중국발 고농도 미세먼지가 유입 중입니다. 장시간 야외 외출을 자제하고 귀가 후 세안하세요.`
+          : '황사·초미세먼지 농도가 매우 높습니다. 장시간 실외 체류를 자제하고 실내 활동을 권장합니다.'
+      };
+    } else if (isChinaPmFlow || dust >= 30 || combinedGrade === 3) {
+      yellowDust = {
+        key: 'yellowDust',
+        title: '황사·장시간 외출',
+        badge: '유입 주의',
+        level: 'warn',
+        metric: `황사 ${dust} µg/m³ · PM10 ${pm10} · PM2.5 ${pm25} · ${windDirText}`,
+        advice: westerly
+          ? `${windDirText} 계열 바람으로 중국발 미세먼지/황사 유입 가능성이 있습니다. 2시간 이상 장시간 야외 활동을 줄이세요.`
+          : '미세먼지 농도가 올라와 있습니다. 장시간 야외 일정은 실내 휴식을 섞어 조절하세요.'
+      };
+    } else {
+      yellowDust = {
+        key: 'yellowDust',
+        title: '황사·장시간 외출',
+        badge: '영향 낮음',
+        level: 'ok',
+        metric: `황사 ${dust} µg/m³ · PM10 ${pm10} · PM2.5 ${pm25} · ${windDirText}`,
+        advice: '황사 및 중국발 초미세먼지 유입 영향이 낮습니다. 장시간 외출·야외 일정에 무리가 없습니다.'
+      };
+    }
+
+    return {
+      korea: kr,
+      usAqi: us,
+      pm10,
+      pm25,
+      dust,
+      windDirText,
+      westerly,
+      checks: [kids, mask, running, ventilation, yellowDust]
+    };
+  }
+
+  global.WeatherProviders = {
+    loadApiConfig,
+    saveApiConfig,
+    latLonToKmaGrid,
+    calcUsAqiFromPm,
+    formatWindDir,
+    fetchMultiSourceWeather,
+    fetchOpenMeteo,
+    fetchYrMetNorway,
+    fetchKmaDirect,
+    evaluateAirAndLifestyle
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

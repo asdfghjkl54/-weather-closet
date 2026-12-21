@@ -176,10 +176,13 @@
     return migrated;
   }
 
-  function buildMagicLink(cfgOverride = null) {
+  function buildMagicLink(cfgOverride = null, extraApiCfg = null) {
     const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
     if (!cfg) return '';
-    const json = JSON.stringify({ u: cfg.url, k: cfg.anonKey, s: cfg.syncKey });
+    const payload = { u: cfg.url, k: cfg.anonKey, s: cfg.syncKey };
+    if (extraApiCfg && extraApiCfg.kmaKey) payload.kma = extraApiCfg.kmaKey;
+    if (extraApiCfg && extraApiCfg.primarySource) payload.src = extraApiCfg.primarySource;
+    const json = JSON.stringify(payload);
     const encoded = btoa(unescape(encodeURIComponent(json)))
       .replace(/\+/g, '-')
       .replace(/\//g, '_')
@@ -188,21 +191,49 @@
     return `${base}#sync=${encoded}`;
   }
 
+  function decodeMagicToken(rawInput) {
+    const str = String(rawInput || '').trim();
+    if (!str) return null;
+    const idx = str.indexOf('#sync=');
+    const token = idx >= 0 ? str.slice(idx + 6).trim() : str.startsWith('sync=') ? str.slice(5).trim() : str;
+    if (!token) return null;
+    let b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    if (parsed && parsed.u && parsed.k && parsed.s) {
+      return {
+        url: parsed.u,
+        anonKey: parsed.k,
+        syncKey: parsed.s,
+        kmaKey: parsed.kma || '',
+        primarySource: parsed.src || ''
+      };
+    }
+    return null;
+  }
+
+  function applyMagicLinkText(rawInput) {
+    const decoded = decodeMagicToken(rawInput);
+    if (!decoded) {
+      throw new Error('올바른 연결 링크 형식이 아닙니다. [다른 기기 연결 링크 복사]로 받은 링크를 붙여넣어 주세요.');
+    }
+    const saved = saveConfig({ url: decoded.url, anonKey: decoded.anonKey, syncKey: decoded.syncKey });
+    return {
+      ...saved,
+      kmaKey: decoded.kmaKey,
+      primarySource: decoded.primarySource
+    };
+  }
+
   function tryApplyMagicLinkFromHash() {
     const hash = location.hash || '';
     if (!hash.startsWith('#sync=')) return null;
     try {
-      let b64 = hash.slice(6).replace(/-/g, '+').replace(/_/g, '/');
-      while (b64.length % 4) b64 += '=';
-      const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
-      if (parsed && parsed.u && parsed.k && parsed.s) {
-        const saved = saveConfig({ url: parsed.u, anonKey: parsed.k, syncKey: parsed.s });
-        // Clean secret hash from address bar immediately
-        if (history && history.replaceState) {
-          history.replaceState(null, '', location.pathname + location.search);
-        }
-        return saved;
+      const result = applyMagicLinkText(hash);
+      if (history && history.replaceState) {
+        history.replaceState(null, '', location.pathname + location.search);
       }
+      return result;
     } catch (e) {
       console.warn('Invalid magic sync link:', e);
     }
@@ -234,6 +265,7 @@
     uploadGarmentPhoto,
     migrateLocalPhotos,
     buildMagicLink,
+    applyMagicLinkText,
     tryApplyMagicLinkFromHash,
     buildScriptableConfigJson
   };

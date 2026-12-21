@@ -1,10 +1,11 @@
-const CACHE_NAME = 'weather-closet-v3';
+const CACHE_NAME = 'weather-closet-v4';
 const ASSETS = [
   './',
   './index.html',
   './css/font.css',
   './css/styles.css',
   './js/outfit-engine.js',
+  './js/weather-providers.js',
   './js/garment-illustrations.js',
   './js/cloud-sync.js',
   './js/app.js',

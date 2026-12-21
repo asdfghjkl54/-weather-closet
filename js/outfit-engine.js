@@ -33,8 +33,11 @@
       precipMm: 0,
       pm10: 28,
       pm25: 14,
+      usAqi: 55,
+      dust: 2,
       humidity: 42,
-      windSpeed: 18
+      windSpeed: 18,
+      windDir: 330
     },
     rain: {
       id: 'rain',
@@ -49,12 +52,15 @@
       precipMm: 12.4,
       pm10: 18,
       pm25: 9,
+      usAqi: 38,
+      dust: 0,
       humidity: 88,
-      windSpeed: 14
+      windSpeed: 14,
+      windDir: 140
     },
     dust: {
       id: 'dust',
-      label: '미세먼지 최악',
+      label: '미세먼지·황사 최악',
       city: '서울 (시뮬레이션)',
       temp: 16,
       feelsLike: 15,
@@ -65,8 +71,11 @@
       precipMm: 0,
       pm10: 165,
       pm25: 84,
+      usAqi: 176,
+      dust: 138,
       humidity: 48,
-      windSpeed: 7
+      windSpeed: 11,
+      windDir: 295
     },
     spring: {
       id: 'spring',
@@ -81,8 +90,11 @@
       precipMm: 0,
       pm10: 52,
       pm25: 26,
+      usAqi: 80,
+      dust: 18,
       humidity: 50,
-      windSpeed: 9
+      windSpeed: 9,
+      windDir: 260
     },
     heat: {
       id: 'heat',
@@ -97,8 +109,11 @@
       precipMm: 0.4,
       pm10: 34,
       pm25: 17,
+      usAqi: 61,
+      dust: 3,
       humidity: 72,
-      windSpeed: 6
+      windSpeed: 6,
+      windDir: 190
     }
   };
 

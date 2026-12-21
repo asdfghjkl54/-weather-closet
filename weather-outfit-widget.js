@@ -247,13 +247,16 @@ async function fetchWeather() {
   const loc = await resolveLocation();
   const weatherUrl =
     `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
-    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
     `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum` +
     `&timezone=Asia%2FSeoul&forecast_days=1`;
 
   const airUrl =
     `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${loc.lat}&longitude=${loc.lon}` +
-    `&current=pm10,pm2_5&timezone=Asia%2FSeoul`;
+    `&current=us_aqi,pm10,pm2_5,dust&timezone=Asia%2FSeoul`;
+
+  const yrUrl =
+    `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${Number(loc.lat).toFixed(4)}&lon=${Number(loc.lon).toFixed(4)}`;
 
   try {
     const wReq = new Request(weatherUrl);
@@ -267,6 +270,16 @@ async function fetchWeather() {
       aData = await aReq.loadJSON();
     } catch (_) {}
 
+    let yrTemp = null;
+    try {
+      const yReq = new Request(yrUrl);
+      yReq.timeoutInterval = 6;
+      yReq.headers = { "User-Agent": "TodayCoordiWidget/1.0 github.com/asdfghjkl54" };
+      const yData = await yReq.loadJSON();
+      const t = yData?.properties?.timeseries?.[0]?.data?.instant?.details?.air_temperature;
+      if (typeof t === "number") yrTemp = Math.round(t * 10) / 10;
+    } catch (_) {}
+
     const cur = wData.current || {};
     const daily = wData.daily || {};
     const air = (aData && aData.current) || {};
@@ -274,14 +287,19 @@ async function fetchWeather() {
     const weather = {
       city: loc.name,
       temp: Math.round((cur.temperature_2m ?? 15) * 10) / 10,
+      yrTemp,
       feelsLike: Math.round((cur.apparent_temperature ?? cur.temperature_2m ?? 15) * 10) / 10,
       minTemp: Math.round((daily.temperature_2m_min?.[0] ?? (cur.temperature_2m - 4)) * 10) / 10,
       maxTemp: Math.round((daily.temperature_2m_max?.[0] ?? (cur.temperature_2m + 4)) * 10) / 10,
       weatherCode: cur.weather_code ?? 0,
       precipProb: daily.precipitation_probability_max?.[0] ?? 0,
       precipMm: daily.precipitation_sum?.[0] ?? cur.precipitation ?? 0,
-      pm10: air.pm10 ?? 25,
-      pm25: air.pm2_5 ?? 12,
+      windSpeed: Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
+      windDir: cur.wind_direction_10m ?? null,
+      pm10: Math.round((air.pm10 ?? 25) * 10) / 10,
+      pm25: Math.round((air.pm2_5 ?? 12) * 10) / 10,
+      usAqi: Math.round(air.us_aqi ?? 42),
+      dust: Math.round((air.dust ?? 0) * 10) / 10,
       fetchedAt: new Date().toISOString()
     };
     saveWeatherCache(weather);
@@ -295,14 +313,19 @@ async function fetchWeather() {
     return {
       city: "서울 (오프라인)",
       temp: 14,
+      yrTemp: null,
       feelsLike: 13,
       minTemp: 8,
       maxTemp: 18,
       weatherCode: 1,
       precipProb: 15,
       precipMm: 0,
+      windSpeed: 6,
+      windDir: null,
       pm10: 30,
-      pm25: 15
+      pm25: 15,
+      usAqi: 52,
+      dust: 0
     };
   }
 }
@@ -337,14 +360,27 @@ function judgeUmbrella(w) {
 function judgeMask(w) {
   const pm10 = w.pm10 ?? 25;
   const pm25 = w.pm25 ?? 12;
+  const aqi = w.usAqi ?? 45;
   const g10 = pm10 > 150 ? 4 : pm10 > 80 ? 3 : pm10 > 30 ? 2 : 1;
   const g25 = pm25 > 75 ? 4 : pm25 > 35 ? 3 : pm25 > 15 ? 2 : 1;
-  const grade = Math.max(g10, g25);
+  const gAqi = aqi > 150 ? 4 : aqi > 100 ? 3 : aqi > 50 ? 2 : 1;
+  const grade = Math.max(g10, g25, gAqi);
 
-  if (grade === 4) return { needed: true, gradeText: "매우나쁨", title: "KF94 필수", short: "KF94 필수", icon: "😷" };
-  if (grade === 3) return { needed: true, gradeText: "나쁨", title: "마스크 권장", short: "마스크 권장", icon: "😷" };
-  if (grade === 2) return { needed: false, gradeText: "보통", title: "마스크 선택", short: "미세 보통", icon: "🙂" };
-  return { needed: false, gradeText: "좋음", title: "공기 좋음", short: "공기 좋음", icon: "🌿" };
+  if (grade === 4) return { needed: true, grade, gradeText: "매우나쁨", title: `KF94 필수 · AQI ${aqi}`, short: `KF94 · AQI ${aqi}`, icon: "😷" };
+  if (grade === 3) return { needed: true, grade, gradeText: "나쁨", title: `마스크 권장 · AQI ${aqi}`, short: `마스크 · AQI ${aqi}`, icon: "😷" };
+  if (grade === 2) return { needed: false, grade, gradeText: "보통", title: `보통 · AQI ${aqi}`, short: `AQI ${aqi} 보통`, icon: "🙂" };
+  return { needed: false, grade, gradeText: "좋음", title: `좋음 · AQI ${aqi}`, short: `AQI ${aqi} 좋음`, icon: "🌿" };
+}
+
+function summarizeLifestyle(w, mask) {
+  const feels = Math.round(w.feelsLike ?? w.temp ?? 15);
+  const dust = Math.round(w.dust ?? 0);
+  const g = mask.grade || 2;
+  const kids = g >= 4 || dust >= 100 ? "자제" : (g === 3 || feels <= -8 || feels >= 33) ? "단시간 주의" : "가능";
+  const run = g >= 4 || (w.precipProb || 0) >= 70 || feels <= -10 || feels >= 32 ? "실내 권장" : (g === 3 || feels <= -3 || feels >= 28) ? "강도 조절" : "가능";
+  const vent = g >= 4 || dust >= 80 ? "환기 자제" : (g === 3 || dust >= 35) ? "3~5분 짧게" : "자연환기 가능";
+  const yellow = dust >= 80 || g >= 4 ? "장시간 외출 자제" : (dust >= 30 || g === 3) ? "유입 주의" : "영향 낮음";
+  return { kids, run, vent, yellow, dust };
 }
 
 function formatDateKey(d) {
@@ -1025,9 +1061,9 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
   }
 
   w.addSpacer();
-  const accText = combo && combo.acc ? ` · 소품: ${combo.acc.name}` : "";
-  const foot = w.addText(`PM10 ${Math.round(weather.pm10)} · PM2.5 ${Math.round(weather.pm25)}${accText}`);
-  foot.font = Font.regularSystemFont(10);
+  const life = summarizeLifestyle(weather, rec.mask);
+  const foot = w.addText(`AQI ${weather.usAqi ?? "--"} · PM2.5 ${Math.round(weather.pm25)} · 황사 ${life.dust} · 아이 ${life.kids} · 환기 ${life.vent}`);
+  foot.font = Font.regularSystemFont(9.5);
   foot.textColor = colors.muted;
   foot.lineLimit = 1;
 
@@ -1041,10 +1077,13 @@ async function runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg) 
   while (true) {
     const combo = rec.combos[idx];
     const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean) : [];
+    const life = summarizeLifestyle(weather, rec.mask);
+    const yrCompare = weather.yrTemp !== null && weather.yrTemp !== undefined ? ` | Yr ${weather.yrTemp}°` : "";
     const alert = new Alert();
-    alert.title = `${weather.city} ${Math.round(weather.temp)}° (${rec.targetStyle}룩)`;
+    alert.title = `${weather.city} ${Math.round(weather.temp)}°${yrCompare} (${rec.targetStyle}룩)`;
     alert.message =
       `${rec.umbrella.icon} ${rec.umbrella.title} | ${rec.mask.icon} ${rec.mask.title}\n` +
+      `아이외출: ${life.kids} · 러닝: ${life.run} · 환기: ${life.vent} · 황사: ${life.yellow}(${life.dust})\n` +
       `${cloudCfg ? "☁️ Supabase 클라우드 연결됨" : "📁 iCloud 로컬 파일 모드"}\n\n` +
       `[추천 코디 ${idx + 1}/${Math.max(1, rec.combos.length)}]\n` +
       items.map((i) => `• ${CATEGORY_LABEL[i.category] || ""}: ${i.name}`).join("\n");

@@ -2,6 +2,7 @@
   'use strict';
 
   const Engine = window.WeatherClosetEngine;
+  const Providers = window.WeatherProviders;
   const Visuals = window.GarmentVisuals;
   const Cloud = window.CloudSync;
   const STORAGE_KEY = 'weather_closet_data_v1';
@@ -179,6 +180,16 @@
       $('multiDeviceTools').hidden = true;
       setCloudBadge('', '로컬 저장');
     }
+    if (Providers) {
+      const apiCfg = Providers.loadApiConfig();
+      if ($('primaryWeatherSource')) $('primaryWeatherSource').value = apiCfg.primarySource || 'auto';
+      if ($('kmaApiKeyInput')) $('kmaApiKeyInput').value = apiCfg.kmaKey || '';
+      if ($('kmaKeyStatus')) {
+        $('kmaKeyStatus').textContent = apiCfg.kmaKey
+          ? '기상청 API 키가 저장되어 있습니다. Yr · 기상청 · Open-Meteo 3개 소스를 실시간 비교합니다.'
+          : '기상청 키 미입력 — 현재 Yr (MET Norway) + Open-Meteo 2개 소스로 실시간 비교 중입니다.';
+      }
+    }
   }
 
   async function writeToLinkedFile() {
@@ -214,12 +225,17 @@
         cityName = c.name;
       }
 
-      currentWeather = await Engine.fetchLiveWeather(lat, lon, cityName);
+      if (Providers) {
+        currentWeather = await Providers.fetchMultiSourceWeather(lat, lon, cityName);
+      } else {
+        currentWeather = await Engine.fetchLiveWeather(lat, lon, cityName);
+      }
       currentScenario = 'live';
       $('scenarioSelect').value = 'live';
       comboIndex = 0;
       const timeStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-      $('weatherStatusLine').textContent = `실시간 Open-Meteo 기준 (${timeStr} 갱신) · 보유 옷장 ${wardrobe.items.length}벌 연동`;
+      const srcTag = currentWeather.primarySourceName ? `${currentWeather.primarySourceName} 기준` : 'Open-Meteo 기준';
+      $('weatherStatusLine').textContent = `실시간 ${srcTag} (${timeStr} 갱신) · 보유 옷장 ${wardrobe.items.length}벌 연동`;
       renderAll();
     } catch (err) {
       console.warn('Live weather fallback:', err);
@@ -275,17 +291,99 @@
 
   function renderScope() {
     const info = Engine.getWeatherInfo(currentWeather.weatherCode);
+    const airEval = Providers ? Providers.evaluateAirAndLifestyle(currentWeather) : null;
     const rec = currentRecommendation;
     $('scopeCity').textContent = currentWeather.city || '서울';
     $('scopeTemp').textContent = `${Math.round(currentWeather.temp)}°C`;
     $('scopeRange').textContent = `체감 ${Math.round(currentWeather.feelsLike)}° · 최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}°`;
-    $('scopeAir').textContent = `미세먼지 ${rec.mask.gradeText} (PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)})`;
-    $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+    if (airEval) {
+      $('scopeAir').textContent = `US AQI ${airEval.usAqi.value} (${airEval.usAqi.short}) · 환경부 ${airEval.korea.label} · 황사 ${airEval.dust}`;
+      $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+    } else {
+      $('scopeAir').textContent = `미세먼지 ${rec.mask.gradeText} (PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)})`;
+      $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+    }
+  }
+
+  function renderWeatherComparison() {
+    const box = $('weatherCompareBox');
+    const deltaEl = $('compareDeltaText');
+    if (!box) return;
+
+    if (!currentWeather.isLive || !currentWeather.sources) {
+      deltaEl.textContent = '시뮬레이션 모드 (실시간 날씨 선택 시 비교)';
+      box.innerHTML = `
+        <div class="api-card is-primary">
+          <div class="api-card-head"><span class="api-card-name">시뮬레이션</span><span class="api-card-tag">기준</span></div>
+          <div class="api-card-temp">${Math.round(currentWeather.temp)}°</div>
+          <div class="api-card-meta">최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}°</div>
+        </div>
+        <div class="api-card">
+          <div class="api-card-head"><span class="api-card-name">Yr (MET Norway)</span></div>
+          <div class="api-card-meta">상단 [실시간 날씨]에서 Yr 실측·예보와 자동 비교됩니다.</div>
+        </div>
+        <div class="api-card">
+          <div class="api-card-head"><span class="api-card-name">기상청 (KMA)</span></div>
+          <div class="api-card-meta">공공데이터 API 키 입력 시 실황·단기예보 비교 활성화</div>
+        </div>
+      `;
+      return;
+    }
+
+    const { yr, kma, openMeteo } = currentWeather.sources;
+    const comp = currentWeather.comparison || {};
+    deltaEl.textContent =
+      comp.activeCount >= 2
+        ? `평균 ${comp.avgTemp}°C · 소스 간 차이 ${comp.tempSpread}°C`
+        : `${currentWeather.primarySourceName || '단일 소스'} 조회 중`;
+
+    const ordered = [
+      { key: 'yr', data: yr, shortName: 'Yr (노르웨이)' },
+      { key: 'kma', data: kma, shortName: '기상청 (KMA)' },
+      { key: 'openMeteo', data: openMeteo, shortName: 'Open-Meteo' }
+    ];
+
+    box.innerHTML = ordered
+      .map(({ key, data, shortName }) => {
+        const isPrimary = currentWeather.primarySourceId === key;
+        if (!data || data.status === 'no-key') {
+          return `
+            <div class="api-card">
+              <div class="api-card-head"><span class="api-card-name">${shortName}</span></div>
+              <div class="api-card-meta">공공데이터 무료 API 키를 입력하면 기상청 실황·예보를 비교합니다.</div>
+              <button type="button" class="api-card-btn jump-kma-btn">키 설정하기</button>
+            </div>
+          `;
+        }
+        if (data.status !== 'ok') {
+          return `
+            <div class="api-card">
+              <div class="api-card-head"><span class="api-card-name">${shortName}</span></div>
+              <div class="api-card-meta">${escapeHtml(data.error || '조회 실패')}</div>
+            </div>
+          `;
+        }
+        const wInfo = Engine.getWeatherInfo(data.weatherCode);
+        return `
+          <div class="api-card ${isPrimary ? 'is-primary' : ''}">
+            <div class="api-card-head">
+              <span class="api-card-name">${shortName}</span>
+              ${isPrimary ? '<span class="api-card-tag">기준</span>' : ''}
+            </div>
+            <div class="api-card-temp">${data.temp}°</div>
+            <div class="api-card-meta">${wInfo.label} · ${Math.round(data.minTemp)}°/${Math.round(data.maxTemp)}°</div>
+            <div class="api-card-meta">체감 ${Math.round(data.feelsLike)}° · 강수 ${Math.round(data.precipProb || 0)}%</div>
+            ${isPrimary ? '' : `<button type="button" class="api-card-btn set-src-btn" data-src="${key}">이 소스 기준</button>`}
+          </div>
+        `;
+      })
+      .join('');
   }
 
   function renderHomeView() {
     const rec = currentRecommendation;
     const combo = rec.combos[comboIndex];
+    const airEval = Providers ? Providers.evaluateAirAndLifestyle(currentWeather) : null;
 
     const umb = rec.umbrella;
     const umbBox = $('umbrellaBox');
@@ -296,14 +394,50 @@
       <div class="evidence-metric">강수확률 ${Math.round(currentWeather.precipProb || 0)}% · ${Number(currentWeather.precipMm || 0).toFixed(1)}mm</div>
     `;
 
-    const msk = rec.mask;
     const mskBox = $('maskBox');
-    mskBox.className = `evidence-box ${msk.level === 'very-bad' ? 'state-bad' : msk.level === 'bad' ? 'state-warn' : 'state-ok'}`;
-    mskBox.innerHTML = `
-      <div class="evidence-label">마스크 (환경부 기준)</div>
-      <div class="evidence-decision">${msk.title} (${msk.gradeText})</div>
-      <div class="evidence-metric">PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)} µg/m³</div>
-    `;
+    if (airEval) {
+      const boxState = airEval.korea.level === 'bad' || airEval.usAqi.level === 'bad'
+        ? 'state-bad'
+        : airEval.korea.level === 'warn' || airEval.usAqi.level === 'warn'
+          ? 'state-warn'
+          : 'state-ok';
+      mskBox.className = `evidence-box ${boxState}`;
+      mskBox.innerHTML = `
+        <div class="evidence-label">공기질 (US AQI · 환경부 4단계)</div>
+        <div class="evidence-decision">AQI ${airEval.usAqi.value} · ${airEval.korea.label}</div>
+        <div class="evidence-metric">PM10 ${airEval.pm10} · PM2.5 ${airEval.pm25} · 황사 ${airEval.dust}</div>
+      `;
+
+      const listEl = $('lifestyleList');
+      if (listEl) {
+        listEl.innerHTML = airEval.checks
+          .map(
+            (c) => `
+            <div class="lifestyle-row state-${c.level}">
+              <div class="lifestyle-top">
+                <div class="lifestyle-title-wrap">
+                  <span class="lifestyle-title">${escapeHtml(c.title)}</span>
+                  <span class="lifestyle-badge">${escapeHtml(c.badge)}</span>
+                </div>
+                <span class="lifestyle-metric">${escapeHtml(c.metric)}</span>
+              </div>
+              <div class="lifestyle-advice">${escapeHtml(c.advice)}</div>
+            </div>
+          `
+          )
+          .join('');
+      }
+    } else {
+      const msk = rec.mask;
+      mskBox.className = `evidence-box ${msk.level === 'very-bad' ? 'state-bad' : msk.level === 'bad' ? 'state-warn' : 'state-ok'}`;
+      mskBox.innerHTML = `
+        <div class="evidence-label">마스크 (환경부 기준)</div>
+        <div class="evidence-decision">${msk.title} (${msk.gradeText})</div>
+        <div class="evidence-metric">PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)} µg/m³</div>
+      `;
+    }
+
+    renderWeatherComparison();
 
     $('generalTipText').textContent = `기온 기준 일반 가이드: ${rec.generalTip}`;
 
@@ -400,7 +534,8 @@
                 <input type="checkbox" class="avail-toggle" data-id="${item.id}" ${item.available !== false ? 'checked' : ''} />
                 ${item.available !== false ? '착용 가능' : '세탁 중 (추천 제외)'}
               </label>
-              <div class="action-row" style="gap:0.4rem;">
+              <div class="action-row" style="gap:0.35rem;">
+                <button type="button" class="ts-button secondary sm dup-btn" data-id="${item.id}" title="같은 조건으로 복제">복제</button>
                 <button type="button" class="ts-button secondary sm edit-btn" data-id="${item.id}">수정</button>
                 <button type="button" class="ts-button danger sm del-btn" data-id="${item.id}">삭제</button>
               </div>
@@ -810,6 +945,21 @@
     });
 
     $('closetGrid').addEventListener('click', (e) => {
+      const dupBtn = e.target.closest('.dup-btn');
+      if (dupBtn) {
+        const item = wardrobe.items.find((i) => i.id === dupBtn.dataset.id);
+        if (item) {
+          const copy = { ...item, id: `item-${Date.now()}`, name: `${item.name} (복사)` };
+          delete copy.photo;
+          delete copy.photoUrl;
+          wardrobe.items.unshift(copy);
+          saveWardrobe();
+          renderAll();
+          openItemModal(copy, dupBtn);
+          showToast('옷을 복제했습니다. 색상과 이름을 수정해 저장하세요.');
+        }
+        return;
+      }
       const editBtn = e.target.closest('.edit-btn');
       if (editBtn) {
         const item = wardrobe.items.find((i) => i.id === editBtn.dataset.id);
@@ -826,6 +976,69 @@
           showToast('옷을 삭제했습니다.');
         }
       }
+    });
+
+    // Weather API comparison card actions (switch source or jump to KMA key setup)
+    $('weatherCompareBox')?.addEventListener('click', (e) => {
+      const kmaBtn = e.target.closest('.jump-kma-btn');
+      if (kmaBtn) {
+        switchView('sync');
+        setTimeout(() => $('kmaApiKeyInput')?.focus(), 80);
+        return;
+      }
+      const srcBtn = e.target.closest('.set-src-btn');
+      if (srcBtn && Providers) {
+        Providers.saveApiConfig({ primarySource: srcBtn.dataset.src });
+        updateCloudFormUI();
+        loadLiveWeather(false);
+        showToast('기준 날씨 API 소스를 변경했습니다.');
+      }
+    });
+
+    // PWA 1-Second Magic Link Paste Connect
+    $('applyMagicLinkBtn')?.addEventListener('click', async () => {
+      const raw = ($('magicLinkPasteInput')?.value || '').trim();
+      if (!raw) {
+        showToast('복사한 다른 기기 연결 링크를 먼저 붙여넣어 주세요.');
+        return;
+      }
+      try {
+        const applied = Cloud.applyMagicLinkText(raw);
+        if (Providers && (applied.kmaKey || applied.primarySource)) {
+          Providers.saveApiConfig({
+            kmaKey: applied.kmaKey || undefined,
+            primarySource: applied.primarySource || undefined
+          });
+        }
+        $('magicLinkPasteInput').value = '';
+        updateCloudFormUI();
+        await syncWithCloud({ silent: false, preferRemoteOnTie: true });
+        if (applied.kmaKey) loadLiveWeather(false);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Weather API Config Form (KMA key + Primary source)
+    $('weatherApiForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!Providers) return;
+      Providers.saveApiConfig({
+        primarySource: $('primaryWeatherSource').value,
+        kmaKey: $('kmaApiKeyInput').value
+      });
+      updateCloudFormUI();
+      loadLiveWeather(false);
+      showToast('날씨 API 설정을 저장하고 실시간 비교를 다시 불러옵니다.');
+    });
+
+    $('clearKmaKeyBtn')?.addEventListener('click', () => {
+      if (!Providers) return;
+      Providers.saveApiConfig({ kmaKey: '' });
+      $('kmaApiKeyInput').value = '';
+      updateCloudFormUI();
+      loadLiveWeather(false);
+      showToast('기상청 API 키를 삭제했습니다.');
     });
 
     $('closetGrid').addEventListener('change', (e) => {
@@ -902,14 +1115,15 @@
     });
 
     $('copyMagicLinkBtn').addEventListener('click', async () => {
-      const link = Cloud.buildMagicLink();
+      const apiCfg = Providers ? Providers.loadApiConfig() : null;
+      const link = Cloud.buildMagicLink(null, apiCfg);
       if (!link) return;
       if (location.protocol === 'file:') {
         showToast('로컬 file:// 주소입니다. 호스팅(GitHub/Cloudflare Pages) 후 복사하면 다른 기기에서 바로 열립니다.');
       }
       try {
         await navigator.clipboard.writeText(link);
-        showToast('다른 기기 연결 링크를 복사했습니다. 노트북/아이폰에서 열어주세요.');
+        showToast('다른 기기 연결 링크를 복사했습니다. 노트북/아이폰에서 열거나 [1초 연결]에 붙여넣으세요.');
       } catch (_) {
         prompt('아래 링크를 복사해 다른 기기에서 여세요:', link);
       }
@@ -1055,6 +1269,12 @@
 
   // Check if opened via Magic Sync Link (#sync=...)
   const appliedMagic = Cloud ? Cloud.tryApplyMagicLinkFromHash() : null;
+  if (appliedMagic && Providers && (appliedMagic.kmaKey || appliedMagic.primarySource)) {
+    Providers.saveApiConfig({
+      kmaKey: appliedMagic.kmaKey || undefined,
+      primarySource: appliedMagic.primarySource || undefined
+    });
+  }
   updateCloudFormUI();
   syncSettingsUI();
   loadLiveWeather(false);
