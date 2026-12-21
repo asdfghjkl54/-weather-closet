@@ -51,15 +51,18 @@
           resolve({ lat, lon });
         },
         (err) => {
+          const detail = err?.message ? ` (${err.code}: ${err.message})` : '';
           if (err && err.code === 1) {
-            reject({ code: 'denied', message: '위치 접근 권한이 차단되어 있습니다.' });
+            reject({ code: 'denied', message: `위치 접근 권한이 차단되어 있습니다${detail}` });
           } else if (err && err.code === 3) {
-            reject({ code: 'timeout', message: '실내 GPS 신호 확인 시간이 초과되었습니다.' });
+            reject({ code: 'timeout', message: `실내 GPS 신호 확인 시간이 초과되었습니다${detail}` });
           } else {
-            reject({ code: 'unavailable', message: '현재 위치 정보를 확인할 수 없습니다.' });
+            reject({ code: 'unavailable', message: `현재 위치 정보를 확인할 수 없습니다${detail}` });
           }
         },
-        { enableHighAccuracy: false, timeout: 12000, maximumAge: 120000 }
+        // iOS standalone PWA requires enableHighAccuracy:true & maximumAge:0 to reliably prompt;
+        // result is still rounded to ~1km immediately above for privacy.
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
       );
     });
   }
@@ -73,14 +76,14 @@
     help.innerHTML = isIos
       ? `
         <strong>${escapeHtml(reason)}</strong><br/>
-        • iPhone <b>설정 → 개인정보 보호 및 보안 → 위치 서비스 → Safari 웹사이트 → '앱을 사용하는 동안'</b> 선택<br/>
-        • Safari 주소창 왼쪽 <b>웹사이트 설정 → 위치 → 허용</b> 확인<br/>
-        • <b>팁:</b> 위치 권한을 켜지 않아도 위 <b>지역 검색</b>(예: 판교, 분당)으로 바로 추가할 수 있습니다.
+        • iOS 홈 화면 앱(PWA)은 Safari와 위치 권한이 분리되어 있어 차단될 수 있습니다.<br/>
+        • <b>바로 해결:</b> 위 <b>[GPS 없이 현재 지역 저장]</b> 또는 맨 위 <b>지역 검색</b>(예: 판교, 분당)을 누르면 권한 없이 1초 만에 추가됩니다.<br/>
+        • GPS 자체를 켜려면: iPhone <b>설정 → 개인정보 보호 및 보안 → 위치 서비스 → Safari 웹사이트 → '앱을 사용하는 동안'</b> 확인 후 Safari에서 직접 열어주세요.
       `
       : `
         <strong>${escapeHtml(reason)}</strong><br/>
         • 브라우저 주소창 왼쪽 자물쇠/설정 아이콘 → <b>위치 권한 허용</b> 후 다시 시도해 주세요.<br/>
-        • <b>팁:</b> GPS 없이도 위 <b>지역 검색</b>으로 동·구·시를 바로 추가할 수 있습니다.
+        • <b>팁:</b> GPS 없이도 <b>[GPS 없이 현재 지역 저장]</b> 또는 위 <b>지역 검색</b>으로 바로 추가할 수 있습니다.
       `;
   }
 
@@ -400,12 +403,28 @@
           const approx = await requestOneShotApproxLocation();
           lat = approx.lat;
           lon = approx.lon;
-          cityName = '내 주변 (~1km)';
+          const kor = Providers && Providers.reverseGeocodeKorean ? await Providers.reverseGeocodeKorean(lat, lon) : null;
+          cityName = kor?.name || '내 주변 (~1km)';
         } catch (gpsErr) {
-          openCityModal();
-          showGpsPermissionGuide(gpsErr);
-          showToast('위치 권한이 꺼져 있어 지역 관리 창을 열었습니다.');
-          return;
+          // Graceful privacy-safe IP approximate fallback (especially helpful for iOS Home Screen PWA!)
+          if (Providers && Providers.fetchApproxLocationByIp) {
+            try {
+              const ipLoc = await Providers.fetchApproxLocationByIp();
+              lat = ipLoc.lat;
+              lon = ipLoc.lon;
+              cityName = `${ipLoc.name} (근사)`;
+              showToast(`GPS 권한 제한으로 현재 접속 지역(${ipLoc.name}) 기준으로 조회했습니다.`);
+            } catch (_) {
+              openCityModal();
+              showGpsPermissionGuide(gpsErr);
+              showToast('위치 확인에 실패해 지역 관리 창을 열었습니다.');
+              return;
+            }
+          } else {
+            openCityModal();
+            showGpsPermissionGuide(gpsErr);
+            return;
+          }
         }
       } else {
         const c = findCityById(cityKey);
@@ -1183,23 +1202,47 @@
       const help = $('gpsPermissionHelp');
       if (help) help.hidden = true;
       btn.disabled = true;
-      btn.textContent = '위치 확인 중...';
+      btn.textContent = 'GPS 확인 중...';
       try {
         const approx = await requestOneShotApproxLocation();
-        const label = ($('gpsLabelInput')?.value || '').trim() || '내 주변';
+        const customLabel = ($('gpsLabelInput')?.value || '').trim();
+        const kor = Providers && Providers.reverseGeocodeKorean ? await Providers.reverseGeocodeKorean(approx.lat, approx.lon) : null;
         addCustomCity({
-          name: label,
-          sub: `1회성 근사 위치 (~1km · ${approx.lat.toFixed(2)}, ${approx.lon.toFixed(2)})`,
+          name: customLabel || kor?.name || '내 주변',
+          sub: kor?.sub || `1회성 근사 위치 (~1km · ${approx.lat.toFixed(2)}, ${approx.lon.toFixed(2)})`,
           lat: approx.lat,
           lon: approx.lon
         });
         closeCityModal();
       } catch (err) {
         showGpsPermissionGuide(err);
-        showToast(err?.message || 'GPS 위치 권한을 확인해 주세요.');
+        showToast('iOS 홈 화면 앱 GPS 제한 — [GPS 없이 현재 지역 저장]을 눌러보세요.');
       } finally {
         btn.disabled = false;
-        btn.textContent = '현재 위치 저장';
+        btn.textContent = 'GPS로 현재 위치 저장';
+      }
+    });
+
+    $('saveIpCityBtn')?.addEventListener('click', async () => {
+      if (!Providers || !Providers.fetchApproxLocationByIp) return;
+      const btn = $('saveIpCityBtn');
+      btn.disabled = true;
+      btn.textContent = '지역 확인 중...';
+      try {
+        const ipLoc = await Providers.fetchApproxLocationByIp();
+        const customLabel = ($('gpsLabelInput')?.value || '').trim();
+        addCustomCity({
+          name: customLabel || ipLoc.name,
+          sub: ipLoc.sub,
+          lat: ipLoc.lat,
+          lon: ipLoc.lon
+        });
+        closeCityModal();
+      } catch (err) {
+        showToast('현재 접속 지역 확인에 실패했습니다. 위 지역 검색을 이용해 주세요.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'GPS 없이 현재 지역 저장';
       }
     });
 

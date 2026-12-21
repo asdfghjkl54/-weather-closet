@@ -504,13 +504,16 @@
       <div id="citySearchResults" class="city-results"></div>
 
       <div class="city-gps-box">
-        <label for="gpsLabelInput" style="display:block; font-size:0.8rem; font-weight:630; color:var(--ink-muted); margin-bottom:0.25rem;">현재 GPS 위치를 별명으로 저장 (1회성 조회 · 추적 안 함)</label>
+        <label for="gpsLabelInput" style="display:block; font-size:0.8rem; font-weight:630; color:var(--ink-muted); margin-bottom:0.25rem;">현재 위치를 별명으로 저장 (1회성 근사 조회 · 추적 안 함)</label>
         <p style="margin:0 0 0.45rem; font-size:0.74rem; color:var(--ink-muted); line-height:1.4;">
           버튼을 눌렀을 때 1회만 약 1km 동네 단위 좌표를 확인하며, 백그라운드 추적이나 정확한 주소 수집을 하지 않습니다.
         </p>
-        <div class="input-with-btn">
-          <input id="gpsLabelInput" class="field-input" style="flex:1;" type="text" placeholder="예: 집, 회사, 판교 사무실" autocomplete="off" />
-          <button id="saveGpsCityBtn" type="button" class="ts-button secondary sm">현재 위치 저장</button>
+        <div class="input-with-btn" style="margin-bottom:0.45rem;">
+          <input id="gpsLabelInput" class="field-input" style="flex:1;" type="text" placeholder="예: 집, 회사, 판교 사무실 (비우면 동네명 자동)" autocomplete="off" />
+        </div>
+        <div class="action-row">
+          <button id="saveGpsCityBtn" type="button" class="ts-button secondary sm">GPS로 현재 위치 저장</button>
+          <button id="saveIpCityBtn" type="button" class="ts-button secondary sm">GPS 없이 현재 지역 저장</button>
         </div>
         <div id="gpsPermissionHelp" class="gps-help-box" hidden></div>
       </div>

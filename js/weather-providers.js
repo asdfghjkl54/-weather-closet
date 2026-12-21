@@ -1008,6 +1008,40 @@
     return dedup;
   }
 
+  async function reverseGeocodeKorean(lat, lon) {
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=ko&zoom=12&lat=${Number(lat).toFixed(2)}&lon=${Number(lon).toFixed(2)}`;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const d = await res.json();
+      const a = d.address || {};
+      const primary = a.borough || a.suburb || a.city || a.county || a.town || a.state || '';
+      const parent = [a.city, a.state].filter((x) => x && x !== primary)[0] || '';
+      return {
+        name: primary || d.name || '내 주변',
+        sub: parent ? `${parent} · 근사 위치 (~1km)` : '근사 위치 (~1km)'
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchApproxLocationByIp() {
+    const res = await fetch('https://get.geojs.io/v1/ip/geo.json');
+    if (!res.ok) throw new Error(`IP 위치 조회 HTTP ${res.status}`);
+    const d = await res.json();
+    const lat = Math.round(Number(d.latitude) * 100) / 100;
+    const lon = Math.round(Number(d.longitude) * 100) / 100;
+    if (Number.isNaN(lat) || Number.isNaN(lon)) throw new Error('IP 좌표 파싱 실패');
+    const kor = await reverseGeocodeKorean(lat, lon);
+    return {
+      lat,
+      lon,
+      name: kor?.name || d.city || '현재 접속 지역',
+      sub: kor?.sub || `${d.region || d.country || ''} · IP 근사 (~1km)`
+    };
+  }
+
   global.WeatherProviders = {
     loadApiConfig,
     saveApiConfig,
@@ -1018,6 +1052,8 @@
     calcUsAqiFromPm,
     formatWindDir,
     searchLocations,
+    reverseGeocodeKorean,
+    fetchApproxLocationByIp,
     fetchMultiSourceWeather,
     fetchOpenMeteo,
     fetchYrMetNorway,
