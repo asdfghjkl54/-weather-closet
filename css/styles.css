@@ -1677,6 +1677,44 @@ select:focus-visible {
 }
 
 /* Modal Live Visual Preview */
+.ai-autofill-box {
+  padding: 0.78rem 0.85rem;
+  margin-bottom: 0.9rem;
+  border-radius: var(--radius-sm);
+  background: #f0f5fa;
+  border: 1px solid #c5d6e8;
+}
+
+.ai-autofill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ai-autofill-title {
+  font-size: 0.84rem;
+  font-weight: 680;
+  color: var(--indigo);
+}
+
+.ai-auto-status {
+  margin-top: 0.45rem;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.ai-auto-status.ok {
+  color: var(--signal-ok);
+  font-weight: 600;
+}
+
+.ai-auto-status.warn {
+  color: var(--signal-warn);
+}
+
 .modal-visual-preview {
   display: flex;
   gap: 0.9rem;

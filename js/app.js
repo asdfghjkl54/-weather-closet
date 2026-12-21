@@ -1138,6 +1138,12 @@
     $('itemRainOk').checked = item ? !!item.rainOk : true;
     $('itemAvailable').checked = item ? item.available !== false : true;
     $('itemPhotoInput').value = '';
+    if ($('aiScanPhotoInput')) $('aiScanPhotoInput').value = '';
+    if ($('aiQueryInput')) $('aiQueryInput').value = '';
+    if ($('aiAutoStatus')) {
+      $('aiAutoStatus').className = 'ai-auto-status';
+      $('aiAutoStatus').textContent = '옷 사진, 가격택·케어라벨 사진, 품번 또는 쇼핑몰 링크를 넣으면 이름·종류·색상·적정 기온이 자동 입력됩니다.';
+    }
     selectModalColor(item ? item.color : 'black');
     updatePhotoPreview();
     $('itemModal').classList.add('open');
@@ -1154,6 +1160,7 @@
   function updatePhotoPreview() {
     const box = $('photoPreview');
     const rmBtn = $('removePhotoBtn');
+    const aiCurBtn = $('aiAnalyzeCurrentPhotoBtn');
     const hint = $('visualPreviewHint');
     const activeSrc = pendingPhotoDataUrl || pendingPhotoUrl;
 
@@ -1161,6 +1168,7 @@
       box.className = 'photo-preview-stage has-photo';
       box.innerHTML = `<img src="${escapeHtml(activeSrc)}" alt="선택한 옷 사진 미리보기" />`;
       rmBtn.style.display = 'inline-flex';
+      if (aiCurBtn) aiCurBtn.style.display = pendingPhotoDataUrl ? 'inline-flex' : 'none';
       hint.textContent = Cloud && Cloud.isConfigured()
         ? '실물 사진이 선택되었습니다. 저장 시 클라우드에 자동 업로드됩니다.'
         : '실물 사진이 선택되었습니다. 코디 보드와 위젯에 이 사진이 표시됩니다.';
@@ -1176,7 +1184,227 @@
       box.className = 'photo-preview-stage';
       box.innerHTML = Visuals.renderGarmentSvg(draftItem);
       rmBtn.style.display = 'none';
+      if (aiCurBtn) aiCurBtn.style.display = 'none';
       hint.textContent = `자동 일러스트 미리보기 (${label}) · 사진을 올리면 실물 사진으로 바뀝니다.`;
+    }
+  }
+
+  // Local keyword fallback if AI Edge Function isn't configured yet
+  function guessGarmentLocally(query) {
+    const t = String(query || '').trim();
+    const low = t.toLowerCase();
+    let category = 'top';
+    let minTemp = 10;
+    let maxTemp = 23;
+    let rainOk = true;
+    let style = '만능';
+    let color = 'black';
+
+    if (/(패딩|코트|트렌치|바람막이|블레이저|가디건|자켓|재킷|점퍼|야상)/.test(low)) {
+      category = 'outer';
+      if (low.includes('롱패딩')) { minTemp = -20; maxTemp = 3; rainOk = true; }
+      else if (low.includes('패딩') || low.includes('다운')) { minTemp = -12; maxTemp = 6; rainOk = true; }
+      else if (low.includes('트렌치')) { minTemp = 10; maxTemp = 18; rainOk = true; style = '출근'; }
+      else if (low.includes('코트')) { minTemp = -2; maxTemp = 10; rainOk = false; style = '출근'; }
+      else if (low.includes('블레이저') || low.includes('재킷')) { minTemp = 12; maxTemp = 21; rainOk = false; style = '출근'; }
+      else if (low.includes('가디건')) { minTemp = 14; maxTemp = 22; rainOk = true; }
+      else { minTemp = 10; maxTemp = 21; rainOk = true; style = '캐주얼'; }
+    } else if (/(슬랙스|데님|청바지|치노|면바지|반바지|쇼츠|팬츠|바지)/.test(low)) {
+      category = 'bottom';
+      if (low.includes('반바지') || low.includes('쇼츠')) { minTemp = 24; maxTemp = 40; style = '캐주얼'; }
+      else if (low.includes('린넨')) { minTemp = 22; maxTemp = 40; style = '출근'; }
+      else if (low.includes('울')) { minTemp = -15; maxTemp = 14; style = '출근'; }
+      else if (low.includes('데님') || low.includes('청바지')) { minTemp = -8; maxTemp = 24; style = '캐주얼'; }
+      else if (low.includes('치노') || low.includes('면바지')) { minTemp = 8; maxTemp = 25; rainOk = false; }
+      else { minTemp = 5; maxTemp = 26; style = '출근'; }
+    } else if (/(구두|더비|로퍼|스니커즈|운동화|부츠|워커|샌들)/.test(low)) {
+      category = 'shoes';
+      if (low.includes('더비') || low.includes('구두') || low.includes('로퍼')) { minTemp = -5; maxTemp = 28; rainOk = false; style = '출근'; }
+      else if (low.includes('고어텍스') || low.includes('방수')) { minTemp = -15; maxTemp = 35; rainOk = true; }
+      else { minTemp = 0; maxTemp = 35; rainOk = !low.includes('스웨이드'); style = '캐주얼'; }
+    } else if (/(머플러|목도리|스카프|볼캡|모자|비니|가방|백)/.test(low)) {
+      category = 'acc';
+      if (low.includes('머플러') || low.includes('목도리') || low.includes('비니')) { minTemp = -20; maxTemp = 5; }
+      else { minTemp = 10; maxTemp = 40; style = '캐주얼'; }
+    } else {
+      if (low.includes('반팔') || low.includes('린넨')) { minTemp = 22; maxTemp = 40; }
+      else if (low.includes('터틀넥') || low.includes('캐시미어') || low.includes('니트')) { minTemp = -15; maxTemp = 13; }
+      else if (low.includes('맨투맨') || low.includes('후드')) { minTemp = -8; maxTemp = 15; style = '캐주얼'; }
+      else if (low.includes('셔츠')) { minTemp = 9; maxTemp = 25; style = '출근'; }
+    }
+
+    const colorRules = [
+      ['네이비|남색|navy', 'navy'],
+      ['화이트|흰색|백색|white', 'white'],
+      ['아이보리|크림|ivory|cream', 'cream'],
+      ['차콜|진회색|charcoal', 'charcoal'],
+      ['그레이|회색|gray|grey', 'gray'],
+      ['베이지|샌드|오트밀|beige', 'beige'],
+      ['브라운|갈색|카멜|brown', 'brown'],
+      ['카키|khaki', 'khaki'],
+      ['올리브|olive', 'olive'],
+      ['데님|청|인디고|denim', 'denim'],
+      ['블루|스카이|파랑|소라|blue', 'blue'],
+      ['버건디|와인|레드|burgundy', 'burgundy'],
+      ['그린|초록|green', 'green'],
+      ['핑크|분홍|pink', 'pink'],
+      ['블랙|검정|검은|black', 'black']
+    ];
+    for (const [pat, key] of colorRules) {
+      if (new RegExp(pat, 'i').test(low)) {
+        color = key;
+        break;
+      }
+    }
+
+    const draft = { name: t || '새 옷', category, color };
+    return {
+      name: t || '새 옷',
+      category,
+      silhouette: Visuals ? Visuals.detectSilhouette(draft) : '',
+      color,
+      style,
+      minTemp,
+      maxTemp,
+      rainOk,
+      isTagPhoto: false,
+      materialNote: '키워드 자동 추정 (Gemini AI 키 연결 시 사진·택·품번 정밀 인식 활성화)'
+    };
+  }
+
+  function applyAnalyzedGarmentToForm(item, sourcePhotoDataUrl) {
+    if (!item) return;
+    $('itemName').value = item.name || '';
+    $('itemCategory').value = item.category || 'top';
+    $('itemSilhouette').value = item.silhouette || '';
+    $('itemStyle').value = item.style || '만능';
+    $('itemMinTemp').value = item.minTemp ?? 5;
+    $('itemMaxTemp').value = item.maxTemp ?? 20;
+    $('itemRainOk').checked = item.rainOk !== false;
+    selectModalColor(item.color || 'black');
+
+    if (sourcePhotoDataUrl) {
+      if (item.isTagPhoto) {
+        // Care label / price tag photo -> keep clean auto-illustration instead of tag photo
+        pendingPhotoDataUrl = null;
+        pendingPhotoUrl = null;
+      } else {
+        pendingPhotoDataUrl = sourcePhotoDataUrl;
+        pendingPhotoUrl = null;
+      }
+    } else if (item.imageUrl && !pendingPhotoDataUrl) {
+      pendingPhotoUrl = item.imageUrl;
+    }
+
+    updatePhotoPreview();
+  }
+
+  async function callAnalyzeGarmentApi(payload) {
+    const base = Cloud && Cloud.getPublicSupabaseBase ? Cloud.getPublicSupabaseBase() : null;
+    if (!base || !base.url) {
+      throw new Error('Supabase 연결 정보가 없습니다.');
+    }
+    const res = await fetch(`${base.url}/functions/v1/analyze-garment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(base.anonKey ? { apikey: base.anonKey } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok' || !data.item) {
+      const err = new Error(data.error || `AI 분석 오류 (HTTP ${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data.item;
+  }
+
+  async function runAiPhotoAnalysis(dataUrl) {
+    const statusEl = $('aiAutoStatus');
+    const scanBtn = $('aiScanPhotoBtn');
+    const curBtn = $('aiAnalyzeCurrentPhotoBtn');
+    if (statusEl) {
+      statusEl.className = 'ai-auto-status';
+      statusEl.textContent = '✨ Gemini Vision AI가 사진(옷/택)을 분석하는 중입니다...';
+    }
+    if (scanBtn) scanBtn.style.pointerEvents = 'none';
+    if (curBtn) curBtn.disabled = true;
+
+    try {
+      const item = await callAnalyzeGarmentApi({
+        mode: 'photo',
+        imageBase64: dataUrl,
+        hintText: $('itemName')?.value?.trim() || ''
+      });
+      applyAnalyzedGarmentToForm(item, dataUrl);
+      if (statusEl) {
+        statusEl.className = 'ai-auto-status ok';
+        statusEl.textContent =
+          (item.isTagPhoto ? '✨ 택/케어라벨 인식 완료(자동 일러스트 유지)' : '✨ 옷 사진 인식 완료') +
+          (item.materialNote ? ` · ${item.materialNote}` : '');
+      }
+      showToast(`"${item.name}" 정보를 자동으로 채웠습니다! 확인 후 저장해 주세요.`);
+    } catch (err) {
+      console.warn('AI photo analysis error:', err);
+      // Still keep the photo in preview so user can save manually
+      pendingPhotoDataUrl = dataUrl;
+      pendingPhotoUrl = null;
+      updatePhotoPreview();
+      if (statusEl) {
+        statusEl.className = 'ai-auto-status warn';
+        statusEl.textContent =
+          err.status === 503 || err.status === 404
+            ? 'AI 분석 함수(analyze-garment) 또는 GEMINI_API_KEY가 아직 미설정 상태입니다. 사진은 첨부되었으니 이름만 입력해 저장하세요.'
+            : `AI 분석 실패: ${err.message}`;
+      }
+      showToast('AI 사진 분석에 실패했습니다. 사진은 유지됩니다.');
+    } finally {
+      if (scanBtn) scanBtn.style.pointerEvents = '';
+      if (curBtn) curBtn.disabled = false;
+    }
+  }
+
+  async function runAiQueryAnalysis(query) {
+    const q = String(query || '').trim();
+    if (!q) {
+      showToast('품번, 상품명 또는 쇼핑몰 링크를 먼저 입력해 주세요.');
+      return;
+    }
+    const statusEl = $('aiAutoStatus');
+    const btn = $('aiQueryBtn');
+    if (statusEl) {
+      statusEl.className = 'ai-auto-status';
+      statusEl.textContent = `✨ "${q.slice(0, 32)}" 정보를 분석하는 중입니다...`;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '분석 중...';
+    }
+
+    try {
+      const item = await callAnalyzeGarmentApi({ mode: 'query', query: q });
+      applyAnalyzedGarmentToForm(item, null);
+      if (statusEl) {
+        statusEl.className = 'ai-auto-status ok';
+        statusEl.textContent = `✨ AI 자동 채우기 완료${item.materialNote ? ` · ${item.materialNote}` : ''}`;
+      }
+      showToast(`"${item.name}" 정보를 자동으로 채웠습니다!`);
+    } catch (err) {
+      console.warn('AI query fallback to local keywords:', err);
+      const fallback = guessGarmentLocally(q);
+      applyAnalyzedGarmentToForm(fallback, null);
+      if (statusEl) {
+        statusEl.className = 'ai-auto-status warn';
+        statusEl.textContent = fallback.materialNote;
+      }
+      showToast('키워드 기반으로 기본 정보를 채웠습니다. 확인 후 저장해 주세요.');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '자동 채우기';
+      }
     }
   }
 
@@ -1605,6 +1833,36 @@
     $('itemName').addEventListener('input', updatePhotoPreview);
     $('itemCategory').addEventListener('change', updatePhotoPreview);
     $('itemSilhouette').addEventListener('change', updatePhotoPreview);
+
+    // AI Smart Auto-Fill events (Photo / Care Tag & SKU / Mall URL)
+    $('aiScanPhotoInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        // Higher resolution (768px) for reading small care-label / price tag text accurately
+        const scanUrl = await resizeImageToDataUrl(file, 768);
+        await runAiPhotoAnalysis(scanUrl);
+      } catch (err) {
+        showToast('사진을 불러오지 못했습니다.');
+      }
+      e.target.value = '';
+    });
+
+    $('aiAnalyzeCurrentPhotoBtn')?.addEventListener('click', async () => {
+      if (!pendingPhotoDataUrl) return;
+      await runAiPhotoAnalysis(pendingPhotoDataUrl);
+    });
+
+    $('aiQueryBtn')?.addEventListener('click', () => {
+      runAiQueryAnalysis($('aiQueryInput')?.value);
+    });
+
+    $('aiQueryInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runAiQueryAnalysis($('aiQueryInput')?.value);
+      }
+    });
 
     $('itemPhotoInput').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
