@@ -353,9 +353,9 @@
   async function fetchOpenMeteo(lat, lon) {
     const weatherUrl =
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,uv_index` +
       `&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code` +
-      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,uv_index_max` +
       `&timezone=Asia%2FSeoul&forecast_days=5`;
 
     const airUrl =
@@ -410,6 +410,8 @@
       humidity: Math.round(cur.relative_humidity_2m ?? 50),
       windSpeed: Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
       windDir: cur.wind_direction_10m ?? null,
+      uvIndex: Math.round((cur.uv_index ?? daily.uv_index_max?.[0] ?? 2) * 10) / 10,
+      uvIndexMax: Math.round((daily.uv_index_max?.[0] ?? cur.uv_index ?? 3) * 10) / 10,
       sunrise: daily.sunrise?.[0] || null,
       sunset: daily.sunset?.[0] || null,
       dailyForecast,
@@ -690,6 +692,8 @@
       humidity: primary.humidity ?? 50,
       windSpeed: primary.windSpeed ?? 5,
       windDir: primary.windDir ?? (openMeteo.status === 'ok' ? openMeteo.windDir : null),
+      uvIndex: openMeteo.status === 'ok' ? (openMeteo.uvIndex ?? 2) : 2,
+      uvIndexMax: openMeteo.status === 'ok' ? (openMeteo.uvIndexMax ?? 3) : 3,
       pm10: air.pm10,
       pm25: air.pm25,
       usAqi: air.usAqi,

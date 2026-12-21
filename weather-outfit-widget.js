@@ -424,6 +424,9 @@ function formatDateKey(d) {
 function getTargetStyle(mode) {
   if (mode === "work" || mode === "출근") return "출근";
   if (mode === "casual" || mode === "캐주얼") return "캐주얼";
+  if (mode === "date" || mode === "데이트") return "데이트";
+  if (mode === "wedding" || mode === "하객" || mode === "하객룩") return "하객";
+  if (mode === "sport" || mode === "운동") return "운동";
   const day = new Date().getDay();
   return (day === 0 || day === 6) ? "캐주얼" : "출근";
 }
@@ -443,7 +446,7 @@ function getYesterdayIds(history) {
 }
 
 function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTempOverride) {
-  if (!item || item.available === false) return -9999;
+  if (!item || item.available === false || item.archived === true) return -9999;
   const effTemp = effTempOverride !== undefined ? effTempOverride : (weather.feelsLike ?? weather.temp);
   let score = 50;
 
@@ -459,10 +462,27 @@ function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTempOve
 
   if (isRainy) score += item.rainOk ? 16 : -32;
 
-  if (item.style === targetStyle) score += 18;
+  if (targetStyle === "데이트") {
+    if (item.style === "데이트") score += 22;
+    else if (item.style === "포멀" || item.style === "출근" || item.style === "만능") score += 14;
+    else if (item.style === "캐주얼") score += 10;
+    else if (item.style === "운동") score -= 18;
+  } else if (targetStyle === "하객") {
+    if (item.style === "하객" || item.style === "포멀") score += 24;
+    else if (item.style === "출근") score += 18;
+    else if (item.style === "만능") score += 10;
+    else if (item.style === "캐주얼") score -= 12;
+    else if (item.style === "운동") score -= 28;
+  } else if (targetStyle === "운동") {
+    if (item.style === "운동") score += 24;
+    else if (item.style === "캐주얼") score += 12;
+    else if (item.style === "만능") score += 8;
+    else if (item.style === "출근") score -= 14;
+    else if (item.style === "포멀" || item.style === "하객") score -= 26;
+  } else if (item.style === targetStyle) score += 18;
   else if (item.style === "만능") score += 12;
-  else if (targetStyle === "출근" && item.style === "포멀") score += 14;
-  else if (targetStyle === "캐주얼" && item.style === "운동") score += 8;
+  else if (targetStyle === "출근" && (item.style === "포멀" || item.style === "하객")) score += 14;
+  else if (targetStyle === "캐주얼" && (item.style === "운동" || item.style === "데이트")) score += 10;
   else score -= 8;
 
   if (yesterdayIds.has(item.id)) score -= 22;
@@ -525,7 +545,7 @@ function recommendOutfits(wardrobe, weather, modeOverride) {
   const isRainy = umbrella.level === "high" || (weather.precipProb || 0) >= 50;
   const needsOuter = effTemp <= 20 || (effTemp <= 22 && diurnalRange >= 10);
 
-  const avail = (wardrobe.items || []).filter((i) => i.available !== false);
+  const avail = (wardrobe.items || []).filter((i) => i.available !== false && i.archived !== true);
   const filterByRain = (arr) => {
     if (!isRainy || !strictRainFilter) return arr;
     const rainSafe = arr.filter((it) => !!it.rainOk);

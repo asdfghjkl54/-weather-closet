@@ -37,7 +37,9 @@
       dust: 2,
       humidity: 42,
       windSpeed: 18,
-      windDir: 330
+      windDir: 330,
+      uvIndex: 2,
+      uvIndexMax: 2.8
     },
     rain: {
       id: 'rain',
@@ -138,7 +140,9 @@
       dust: 0,
       humidity: 92,
       windSpeed: 26,
-      windDir: 215
+      windDir: 215,
+      uvIndex: 2,
+      uvIndexMax: 4
     },
     dust: {
       id: 'dust',
@@ -176,7 +180,9 @@
       dust: 18,
       humidity: 50,
       windSpeed: 9,
-      windDir: 260
+      windDir: 260,
+      uvIndex: 5.5,
+      uvIndexMax: 6.8
     },
     heat: {
       id: 'heat',
@@ -195,7 +201,9 @@
       dust: 3,
       humidity: 72,
       windSpeed: 6,
-      windDir: 190
+      windDir: 190,
+      uvIndex: 9.2,
+      uvIndexMax: 10.4
     }
   };
 
@@ -225,7 +233,48 @@
     acc: { label: '소품', icon: '🧣' }
   };
 
-  const STYLE_OPTIONS = ['출근', '캐주얼', '포멀', '운동', '만능'];
+  const STYLE_OPTIONS = ['출근', '캐주얼', '포멀', '데이트', '하객', '운동', '만능'];
+
+  const TPO_MODES = {
+    auto: { label: '자동', desc: '평일 출근 · 주말 캐주얼' },
+    work: { label: '출근', desc: '단정한 비즈니스·오피스' },
+    casual: { label: '캐주얼', desc: '편안한 일상·주말' },
+    date: { label: '데이트', desc: '깔끔하고 포인트 있는 무드' },
+    wedding: { label: '하객룩', desc: '포멀·세미정장 (올화이트 회피)' },
+    sport: { label: '운동', desc: '활동성 좋은 러닝·액티브' }
+  };
+
+  const SEASON_META = {
+    all: { label: '사계절' },
+    'spring-fall': { label: '봄·가을' },
+    summer: { label: '여름' },
+    winter: { label: '겨울' }
+  };
+
+  function inferItemSeason(item) {
+    if (!item) return 'all';
+    if (item.season && SEASON_META[item.season]) return item.season;
+    const minT = Number(item.minTemp ?? 5);
+    const maxT = Number(item.maxTemp ?? 22);
+    if (maxT <= 11) return 'winter';
+    if (minT >= 20) return 'summer';
+    if (minT <= 2 && maxT >= 24) return 'all';
+    if (maxT <= 16 && minT <= 0) return 'winter';
+    if (minT >= 6 && maxT <= 25) return 'spring-fall';
+    return 'all';
+  }
+
+  function isOffSeasonForTemp(item, refTemp) {
+    if (!item) return false;
+    const t = Number(refTemp ?? 15);
+    const s = inferItemSeason(item);
+    if (s === 'all') return false;
+    if (t <= 8 && s === 'summer') return true;
+    if (t >= 22 && s === 'winter') return true;
+    if (t <= 6 && Number(item.minTemp ?? 0) >= 18) return true;
+    if (t >= 24 && Number(item.maxTemp ?? 30) <= 10) return true;
+    return false;
+  }
 
   const PATTERN_META = {
     solid: { label: '무지', isStatement: false },
@@ -417,9 +466,113 @@
   function getTargetStyle(mode, dateObj) {
     if (mode === 'work' || mode === '출근') return '출근';
     if (mode === 'casual' || mode === '캐주얼') return '캐주얼';
+    if (mode === 'date' || mode === '데이트') return '데이트';
+    if (mode === 'wedding' || mode === '하객' || mode === '하객룩') return '하객';
+    if (mode === 'sport' || mode === '운동') return '운동';
     const d = dateObj || new Date();
     const day = d.getDay(); // 0=Sun, 6=Sat
     return (day === 0 || day === 6) ? '캐주얼' : '출근';
+  }
+
+  function judgeEssentials(weather) {
+    if (!weather) return [];
+    const list = [];
+    const umb = judgeUmbrella(weather);
+    const msk = judgeMask(weather);
+    const wind = Number(weather.windSpeed ?? 5);
+    const humidity = Number(weather.humidity ?? 50);
+    const feels = Number(weather.feelsLike ?? weather.temp ?? 15);
+    const uv = Number(weather.uvIndexMax ?? weather.uvIndex ?? 2);
+    const isRainy = umb.level === 'high' || (weather.weatherCode >= 51);
+
+    if (umb.needed) {
+      list.push({
+        id: 'umbrella',
+        icon: umb.icon,
+        label: umb.title,
+        detail: umb.detail,
+        level: umb.level === 'high' ? 'bad' : 'warn'
+      });
+    }
+    if (msk.needed) {
+      list.push({
+        id: 'mask',
+        icon: msk.icon,
+        label: msk.title,
+        detail: `미세먼지 ${msk.gradeText}`,
+        level: msk.level === 'very-bad' ? 'bad' : 'warn'
+      });
+    }
+    if (!isRainy && uv >= 6) {
+      list.push({
+        id: 'uv',
+        icon: '🕶️',
+        label: '선크림 · 선글라스',
+        detail: `자외선 높음 (UV ${uv.toFixed(1)})`,
+        level: uv >= 8 ? 'bad' : 'warn'
+      });
+    } else if (!isRainy && uv >= 3.5) {
+      list.push({
+        id: 'uv',
+        icon: '🧴',
+        label: '선크림 권장',
+        detail: `자외선 보통 (UV ${uv.toFixed(1)})`,
+        level: 'ok'
+      });
+    }
+    if (wind >= 22) {
+      list.push({
+        id: 'wind',
+        icon: '💨',
+        label: '강풍 주의 · 바람막이',
+        detail: `풍속 ${Math.round(wind)}km/h (우산 파손 주의)`,
+        level: 'warn'
+      });
+    } else if (wind >= 16) {
+      list.push({
+        id: 'wind',
+        icon: '🌬️',
+        label: '바람 강함',
+        detail: `풍속 ${Math.round(wind)}km/h · 체감 하락`,
+        level: 'ok'
+      });
+    }
+    if (feels <= 2) {
+      list.push({
+        id: 'cold',
+        icon: '🧤',
+        label: '장갑 · 목도리 · 핫팩',
+        detail: `체감 ${Math.round(feels)}°C 강추위`,
+        level: feels <= -5 ? 'bad' : 'warn'
+      });
+    } else if (feels >= 28) {
+      list.push({
+        id: 'heat',
+        icon: '🪭',
+        label: '양산 · 물병 · 손풍기',
+        detail: `체감 ${Math.round(feels)}°C 무더위`,
+        level: feels >= 33 ? 'bad' : 'warn'
+      });
+    }
+    if (humidity <= 35) {
+      list.push({
+        id: 'dry',
+        icon: '💧',
+        label: '립밤 · 핸드크림',
+        detail: `습도 ${Math.round(humidity)}% 건조함`,
+        level: 'ok'
+      });
+    }
+    if (list.length === 0) {
+      list.push({
+        id: 'light',
+        icon: '✨',
+        label: '가벼운 외출 가능',
+        detail: '우산·마스크·특이 소지품 불필요',
+        level: 'ok'
+      });
+    }
+    return list;
   }
 
   function getYesterdayIds(history) {
@@ -448,7 +601,7 @@
   }
 
   function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds, effTempOverride) {
-    if (!item || item.available === false) return -9999;
+    if (!item || item.available === false || item.archived === true) return -9999;
 
     const effTemp = effTempOverride !== undefined ? effTempOverride : (weather.feelsLike ?? weather.temp);
     let score = 50;
@@ -471,15 +624,36 @@
       else score -= 32;
     }
 
-    // 3. Style match
-    if (item.style === targetStyle) {
+    // 3. Style / TPO match
+    if (targetStyle === '데이트') {
+      if (item.style === '데이트') score += 22;
+      else if (item.style === '포멀' || item.style === '출근' || item.style === '만능') score += 14;
+      else if (item.style === '캐주얼') score += 10;
+      else if (item.style === '운동') score -= 18;
+    } else if (targetStyle === '하객') {
+      if (item.style === '하객' || item.style === '포멀') score += 24;
+      else if (item.style === '출근') score += 18;
+      else if (item.style === '만능') score += 10;
+      else if (item.style === '캐주얼') score -= 12;
+      else if (item.style === '운동') score -= 28;
+      // Wedding etiquette: avoid bright white outer/top statement if possible
+      if (item.category === 'outer' && (item.color === 'white' || item.color === 'cream')) score -= 14;
+      if (item.category === 'bottom' && /(반바지|쇼츠|조거)/.test(item.name || '')) score -= 24;
+    } else if (targetStyle === '운동') {
+      if (item.style === '운동') score += 24;
+      else if (item.style === '캐주얼') score += 12;
+      else if (item.style === '만능') score += 8;
+      else if (item.style === '출근') score -= 14;
+      else if (item.style === '포멀' || item.style === '하객') score -= 26;
+      if (item.category === 'shoes' && /(스니커즈|운동화|러닝)/.test(item.name || '')) score += 14;
+    } else if (item.style === targetStyle) {
       score += 18;
     } else if (item.style === '만능') {
       score += 12;
-    } else if (targetStyle === '출근' && item.style === '포멀') {
+    } else if (targetStyle === '출근' && (item.style === '포멀' || item.style === '하객')) {
       score += 14;
-    } else if (targetStyle === '캐주얼' && item.style === '운동') {
-      score += 8;
+    } else if (targetStyle === '캐주얼' && (item.style === '운동' || item.style === '데이트')) {
+      score += 10;
     } else {
       score -= 8;
     }
@@ -593,7 +767,7 @@
     const isRainy = umbrella.level === 'high' || (weather.precipProb || 0) >= 50;
     const needsOuter = effTemp <= 20 || (effTemp <= 22 && diurnalRange >= 10);
 
-    const availableItems = items.filter((it) => it.available !== false);
+    const availableItems = items.filter((it) => it.available !== false && it.archived !== true);
     const filterByRain = (arr) => {
       if (!isRainy || !strictRainFilter) return arr;
       const rainSafe = arr.filter((it) => !!it.rainOk);
@@ -730,23 +904,266 @@
     };
   }
 
+  const SAMPLE_ITEM_IDS = new Set(DEFAULT_WARDROBE.items.map((i) => i.id));
+
+  function isSampleItem(item) {
+    return !!(item && SAMPLE_ITEM_IDS.has(item.id));
+  }
+
+  function applyWearFeedback(wardrobeData, feedbackType, effTemp, itemIds) {
+    if (!wardrobeData || !Array.isArray(wardrobeData.items)) return null;
+    const ids = new Set(Array.isArray(itemIds) ? itemIds : []);
+    const targetItems = wardrobeData.items.filter(
+      (it) => ids.has(it.id) && ['outer', 'top', 'bottom'].includes(it.category)
+    );
+    const changes = [];
+    const curSens = Number(wardrobeData.settings?.tempSensitivity ?? 0);
+    let nextSens = curSens;
+
+    if (feedbackType === 'cold') {
+      // Felt cold -> worn clothes need slightly warmer weather (+1~2°C minTemp) & nudge sensitivity -1°C
+      targetItems.forEach((it) => {
+        const beforeMin = Number(it.minTemp);
+        const nextMin = Math.min(Number(it.maxTemp) - 2, beforeMin + 2);
+        if (nextMin !== beforeMin) {
+          it.minTemp = nextMin;
+          changes.push(`${it.name} 최저 ${beforeMin}→${nextMin}°C`);
+        }
+      });
+      nextSens = Math.max(-5, curSens - 1);
+      if (wardrobeData.settings) wardrobeData.settings.tempSensitivity = nextSens;
+    } else if (feedbackType === 'hot') {
+      // Felt hot -> worn clothes get too warm earlier (-1~2°C maxTemp) & nudge sensitivity +1°C
+      targetItems.forEach((it) => {
+        const beforeMax = Number(it.maxTemp);
+        const nextMax = Math.max(Number(it.minTemp) + 2, beforeMax - 2);
+        if (nextMax !== beforeMax) {
+          it.maxTemp = nextMax;
+          changes.push(`${it.name} 최고 ${beforeMax}→${nextMax}°C`);
+        }
+      });
+      nextSens = Math.min(5, curSens + 1);
+      if (wardrobeData.settings) wardrobeData.settings.tempSensitivity = nextSens;
+    }
+
+    const sensChanged = nextSens !== curSens;
+    const sensText = sensChanged ? `민감도 ${curSens > 0 ? `+${curSens}` : curSens}°C → ${nextSens > 0 ? `+${nextSens}` : nextSens}°C` : '';
+    const summary =
+      feedbackType === 'just-right'
+        ? `체감 ${Math.round(effTemp)}°C에서 딱 맞음 기록 완료 (현재 기온 설정 유지)`
+        : [...changes.slice(0, 3), sensText].filter(Boolean).join(' · ') || '학습 기록 완료';
+
+    return {
+      feedback: feedbackType,
+      effTemp: Math.round(effTemp),
+      adjustedCount: changes.length,
+      sensBefore: curSens,
+      sensAfter: nextSens,
+      summary
+    };
+  }
+
+  function evaluateShoppingCandidate(wardrobeData, rawCand) {
+    const items = (wardrobeData && Array.isArray(wardrobeData.items) ? wardrobeData.items : []).filter(
+      (it) => it && it.archived !== true
+    );
+    const cand = {
+      id: '__shop_candidate__',
+      name: String(rawCand.name || '새 쇼핑 후보').trim(),
+      category: rawCand.category || 'top',
+      color: rawCand.color || 'navy',
+      pattern: rawCand.pattern || detectPattern(rawCand),
+      silhouette: rawCand.silhouette || '',
+      style: rawCand.style || '캐주얼',
+      minTemp: Number(rawCand.minTemp ?? 10),
+      maxTemp: Number(rawCand.maxTemp ?? 22),
+      rainOk: rawCand.rainOk !== false,
+      photo: rawCand.photo || '',
+      available: true
+    };
+
+    // 1. Find similar / duplicate items in the same category
+    const sameCat = items.filter((it) => it.category === cand.category);
+    const similarItems = sameCat
+      .map((it) => {
+        let sim = 0;
+        const reasons = [];
+        if (it.color === cand.color) {
+          sim += 38;
+          reasons.push('같은 색상');
+        } else if (COLOR_META[it.color]?.neutral && COLOR_META[cand.color]?.neutral) {
+          sim += 12;
+        }
+        const candPat = detectPattern(cand);
+        const itPat = detectPattern(it);
+        if (itPat === candPat) {
+          sim += 14;
+          if (candPat !== 'solid') reasons.push('같은 패턴');
+        }
+        if (cand.silhouette && it.silhouette && cand.silhouette === it.silhouette) {
+          sim += 24;
+          reasons.push('같은 실루엣');
+        } else {
+          const w1 = String(cand.name || '').split(/\s+/).filter((w) => w.length >= 2);
+          const overlapWord = w1.find((w) => String(it.name || '').includes(w));
+          if (overlapWord) {
+            sim += 18;
+            reasons.push(`유사 품목(${overlapWord})`);
+          }
+        }
+        // Temp range overlap
+        const ovStart = Math.max(cand.minTemp, Number(it.minTemp ?? -10));
+        const ovEnd = Math.min(cand.maxTemp, Number(it.maxTemp ?? 30));
+        const union = Math.max(1, Math.max(cand.maxTemp, Number(it.maxTemp ?? 30)) - Math.min(cand.minTemp, Number(it.minTemp ?? -10)));
+        const tempOv = ovEnd > ovStart ? (ovEnd - ovStart) / union : 0;
+        if (tempOv >= 0.55) {
+          sim += Math.round(tempOv * 24);
+          reasons.push('계절·기온 겹침');
+        }
+        return { item: it, similarity: Math.min(100, sim), reasons };
+      })
+      .filter((x) => x.similarity >= 45)
+      .sort((a, b) => b.similarity - a.similarity);
+
+    // 2. Simulate outfit pairings with existing wardrobe items across candidate's temp band
+    const midTemp = Math.round((cand.minTemp + cand.maxTemp) / 2);
+    const compatibleInCat = (cat) =>
+      items.filter((it) => {
+        if (it.category !== cat) return false;
+        const ovStart = Math.max(cand.minTemp - 3, Number(it.minTemp ?? -10));
+        const ovEnd = Math.min(cand.maxTemp + 3, Number(it.maxTemp ?? 30));
+        return ovEnd >= ovStart;
+      });
+
+    const outers = cand.category === 'outer' ? [cand] : midTemp <= 20 ? compatibleInCat('outer').slice(0, 6) : [null];
+    const tops = cand.category === 'top' ? [cand] : compatibleInCat('top').slice(0, 6);
+    const bottoms = cand.category === 'bottom' ? [cand] : compatibleInCat('bottom').slice(0, 6);
+    const shoes = cand.category === 'shoes' ? [cand] : compatibleInCat('shoes').slice(0, 4);
+
+    const outerPool = outers.length ? outers : [null];
+    const topPool = tops.length ? tops : [null];
+    const bottomPool = bottoms.length ? bottoms : [null];
+    const shoePool = shoes.length ? shoes : [null];
+
+    const matchedCombos = [];
+    let totalGoodCombos = 0;
+
+    outerPool.forEach((o) => {
+      topPool.forEach((t) => {
+        bottomPool.forEach((b) => {
+          shoePool.forEach((s) => {
+            const pieces = [o, t, b, s].filter(Boolean);
+            if (pieces.length < 2) return;
+            const colorScore = scoreColorHarmony(pieces);
+            const patternScore = scorePatternHarmony(pieces);
+            let styleBonus = 0;
+            const nonCand = pieces.filter((p) => p.id !== cand.id);
+            nonCand.forEach((p) => {
+              if (p.style === cand.style || p.style === '만능' || cand.style === '만능') styleBonus += 8;
+              else styleBonus -= 3;
+            });
+            const total = 60 + colorScore + patternScore + styleBonus;
+            if (total >= 72) {
+              totalGoodCombos++;
+              matchedCombos.push({
+                outer: o,
+                top: t,
+                bottom: b,
+                shoes: s,
+                score: Math.round(total),
+                reason: [
+                  patternScore >= 10 ? '패턴 포인트 조화' : patternScore < 0 ? '패턴 주의' : '깔끔한 밸런스',
+                  colorScore >= 18 ? '배색 베스트' : '무난한 배색',
+                  `${midTemp}°C 전후 착용`
+                ].join(' · ')
+              });
+            }
+          });
+        });
+      });
+    });
+
+    matchedCombos.sort((a, b) => b.score - a.score);
+    // Diversify top 4 preview combos so we don't show nearly identical sets
+    const topCombos = [];
+    const seenPairs = new Set();
+    for (const c of matchedCombos) {
+      const key = `${c.outer?.id || ''}|${c.top?.id || ''}|${c.bottom?.id || ''}`;
+      if (seenPairs.has(key)) continue;
+      seenPairs.add(key);
+      topCombos.push(c);
+      if (topCombos.length >= 4) break;
+    }
+
+    const maxSim = similarItems[0]?.similarity || 0;
+    let verdict = { level: 'ok', badge: '추천 · 활용도 높음', headline: '', advice: '' };
+    if (maxSim >= 76) {
+      verdict = {
+        level: 'bad',
+        badge: '중복 주의 · 살까 말까 재고',
+        headline: `옷장에 매우 비슷한 옷이 이미 ${similarItems.length}벌 있습니다 (유사도 ${maxSim}%)`,
+        advice: `기존 "${similarItems[0].item.name}"와 역할이 겹칩니다. 핏·소재가 확실히 다르거나 교체 목적이 아니라면 보류를 추천해요.`
+      };
+    } else if (totalGoodCombos >= 6 && maxSim < 65) {
+      verdict = {
+        level: 'ok',
+        badge: '강력 추천 · 뽕 뽑는 아이템',
+        headline: `기존 옷들과 바로 입을 수 있는 조합이 ${totalGoodCombos}가지 생깁니다`,
+        advice: `옷장 중복은 적고 색상·패턴 궁합이 뛰어나 손이 자주 갈 아이템입니다.`
+      };
+    } else if (totalGoodCombos >= 3) {
+      verdict = {
+        level: 'warn',
+        badge: '무난 · 취향 따라 선택',
+        headline: `추천 코디 ${totalGoodCombos}가지 가능 · 유사 아이템 ${similarItems.length}벌`,
+        advice: similarItems.length > 0
+          ? `"${similarItems[0].item.name}"와 일부 겹치지만, 기존 옷들과 ${totalGoodCombos}가지 코디를 만들 수 있습니다.`
+          : `중복 없이 무난하게 어울립니다. 자주 입는 계절 기온(${cand.minTemp}~${cand.maxTemp}°C)인지 확인해 보세요.`
+      };
+    } else {
+      verdict = {
+        level: 'warn',
+        badge: '매치 부족 · 단품 주의',
+        headline: `현재 옷장과 매치되는 조합이 ${totalGoodCombos}가지로 적습니다`,
+        advice: `색상·패턴 또는 적정 기온이 기존 옷들과 다소 다릅니다. 함께 입을 하의/상의가 있는지 확인하세요.`
+      };
+    }
+
+    return {
+      candidate: cand,
+      similarItems: similarItems.slice(0, 4),
+      totalGoodCombos,
+      topCombos,
+      verdict
+    };
+  }
+
   global.WeatherClosetEngine = {
     CITIES,
     SCENARIOS,
     COLOR_META,
     CATEGORY_META,
     STYLE_OPTIONS,
+    TPO_MODES,
+    SEASON_META,
     PATTERN_META,
+    SAMPLE_ITEM_IDS,
+    isSampleItem,
+    inferItemSeason,
+    isOffSeasonForTemp,
     detectPattern,
     DEFAULT_WARDROBE,
     getWeatherInfo,
     judgeUmbrella,
     judgeMask,
+    judgeEssentials,
     getGeneralOutfitTip,
     getTargetStyle,
     formatDateKey,
     buildComboSignature,
     recommendOutfits,
+    applyWearFeedback,
+    evaluateShoppingCandidate,
     fetchLiveWeather
   };
 })(typeof window !== 'undefined' ? window : globalThis);

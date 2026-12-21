@@ -917,6 +917,8 @@
     renderWeatherComparison();
     renderRainAnomalyAndForecast();
     renderAstronomyCard();
+    renderEssentialsStrip();
+    renderWearFeedbackBar();
 
     $('generalTipText').textContent = `기온 기준 일반 가이드: ${rec.generalTip}`;
 
@@ -982,15 +984,73 @@
       .join('');
   }
 
+  function renderEssentialsStrip() {
+    const el = $('essentialsStrip');
+    if (!el || !Engine.judgeEssentials) return;
+    const list = Engine.judgeEssentials(currentWeather);
+    const metaEl = $('essentialsMetaText');
+    if (metaEl) {
+      const uv = Number(currentWeather.uvIndexMax ?? currentWeather.uvIndex ?? 2);
+      metaEl.textContent = `UV ${uv.toFixed(1)} · 풍속 ${Math.round(currentWeather.windSpeed ?? 5)}km/h · 습도 ${Math.round(currentWeather.humidity ?? 50)}%`;
+    }
+    el.innerHTML = list
+      .map(
+        (item) => `
+        <div class="essential-chip state-${item.level}">
+          <span class="essential-icon" aria-hidden="true">${item.icon}</span>
+          <div class="essential-body">
+            <div class="essential-label">${escapeHtml(item.label)}</div>
+            <div class="essential-detail">${escapeHtml(item.detail)}</div>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  function renderWearFeedbackBar() {
+    const box = $('wearFeedbackBox');
+    const statusEl = $('wearFeedbackStatus');
+    if (!box || !statusEl) return;
+    const todayKey = Engine.formatDateKey(new Date());
+    const todayEntry = (wardrobe.history || []).find((h) => h.date === todayKey);
+    const fb = todayEntry?.feedback || '';
+    box.querySelectorAll('.feedback-chip').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.fb === fb);
+    });
+    if (todayEntry?.feedbackSummary) {
+      statusEl.textContent = `학습 완료 · ${todayEntry.feedbackSummary}`;
+    } else {
+      statusEl.textContent = '버튼을 누르면 오늘 옷의 적정 기온과 민감도가 자동 보정됩니다.';
+    }
+  }
+
   function renderClosetGrid() {
     const query = ($('closetSearch').value || '').trim().toLowerCase();
     const catFilter = $('categoryFilter').value;
+    const seasonBoxFilter = $('seasonBoxFilter')?.value || 'active';
     const onlyAvail = $('onlyAvailableChk').checked;
 
     const total = wardrobe.items.length;
-    const laundryCount = wardrobe.items.filter((i) => i.available === false).length;
+    const archivedCount = wardrobe.items.filter((i) => i.archived === true).length;
+    const sampleCount = Engine.isSampleItem ? wardrobe.items.filter((i) => Engine.isSampleItem(i)).length : 0;
+    const activeItems = wardrobe.items.filter((i) => i.archived !== true);
+    const laundryCount = activeItems.filter((i) => i.available === false).length;
+
+    const unarchiveBtn = $('unarchiveAllBtn');
+    if (unarchiveBtn) {
+      unarchiveBtn.hidden = archivedCount === 0;
+      unarchiveBtn.textContent = `📤 보관함 모두 꺼내기 (${archivedCount})`;
+    }
+    const clearSamplesBtn = $('clearSamplesBtn');
+    if (clearSamplesBtn) {
+      clearSamplesBtn.hidden = sampleCount === 0;
+      clearSamplesBtn.textContent = `🧹 샘플 옷 ${sampleCount}벌 정리`;
+    }
 
     const filtered = wardrobe.items.filter((item) => {
+      if (seasonBoxFilter === 'active' && item.archived === true) return false;
+      if (seasonBoxFilter === 'archived' && item.archived !== true) return false;
       if (catFilter !== 'all' && item.category !== catFilter) return false;
       if (onlyAvail && item.available === false) return false;
       if (query) {
@@ -1002,11 +1062,11 @@
     });
 
     $('closetReconcile').textContent =
-      `표시 ${filtered.length}벌 / 전체 ${total}벌 (착용 가능 ${total - laundryCount}벌 · 세탁 중 제외 ${laundryCount}벌)`;
+      `표시 ${filtered.length}벌 / 전체 ${total}벌 (활성 ${activeItems.length}벌 · 보관함 ${archivedCount}벌 · 세탁 중 ${laundryCount}벌)`;
 
     const grid = $('closetGrid');
     if (filtered.length === 0) {
-      grid.innerHTML = `<div class="panel-warm" style="grid-column:1/-1; text-align:center; color:var(--ink-muted);">조건에 맞는 옷이 없습니다. 검색어를 비우거나 [새 옷 추가]로 등록해 주세요.</div>`;
+      grid.innerHTML = `<div class="panel-warm" style="grid-column:1/-1; text-align:center; color:var(--ink-muted);">조건에 맞는 옷이 없습니다. 필터를 바꾸거나 [새 옷 추가]로 등록해 주세요.</div>`;
       return;
     }
 
@@ -1016,15 +1076,17 @@
         const col = Engine.COLOR_META[item.color] || { label: item.color, hex: '#475569' };
         const patKey = Engine.detectPattern ? Engine.detectPattern(item) : 'solid';
         const patLabel = patKey !== 'solid' && Engine.PATTERN_META?.[patKey] ? ` · ${Engine.PATTERN_META[patKey].label}` : '';
+        const isArchived = item.archived === true;
+        const isSample = Engine.isSampleItem ? Engine.isSampleItem(item) : false;
         const hasPhoto = !!Visuals.getItemVisualSrc(item);
         const visualMarkup = Visuals.renderItemVisualHtml(item);
 
         return `
-          <article class="closet-card ${item.available === false ? 'is-laundry' : ''}" data-id="${item.id}">
+          <article class="closet-card ${item.available === false ? 'is-laundry' : ''} ${isArchived ? 'is-archived' : ''}" data-id="${item.id}">
             <div class="closet-card-top">
               <div class="garment-swatch ${hasPhoto ? 'has-photo' : ''}" title="${col.label}">${visualMarkup}</div>
               <div style="min-width:0; flex:1;">
-                <div class="garment-cat">${cat.label} · ${col.label}${patLabel} · ${item.style}</div>
+                <div class="garment-cat">${cat.label} · ${col.label}${patLabel} · ${item.style}${isArchived ? '<span class="archive-pill">보관함</span>' : ''}${isSample ? '<span class="sample-pill">샘플</span>' : ''}</div>
                 <div class="garment-name" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.name)}</div>
                 <div class="garment-meta">적정 ${item.minTemp}~${item.maxTemp}°C · ${item.rainOk ? '비 가능' : '맑음 전용'}</div>
               </div>
@@ -1032,9 +1094,10 @@
             <div class="closet-card-footer">
               <label class="check-label">
                 <input type="checkbox" class="avail-toggle" data-id="${item.id}" ${item.available !== false ? 'checked' : ''} />
-                ${item.available !== false ? '착용 가능' : '세탁 중 (추천 제외)'}
+                ${item.available !== false ? '착용 가능' : '세탁 중'}
               </label>
-              <div class="action-row" style="gap:0.35rem;">
+              <div class="action-row" style="gap:0.3rem;">
+                <button type="button" class="ts-button secondary sm archive-btn" data-id="${item.id}" title="${isArchived ? '보관함에서 꺼내 활성 옷장에 표시' : '비시즌 계절 보관함으로 숨기기'}">${isArchived ? '꺼내기' : '보관'}</button>
                 <button type="button" class="ts-button secondary sm dup-btn" data-id="${item.id}" title="같은 조건으로 복제">복제</button>
                 <button type="button" class="ts-button secondary sm edit-btn" data-id="${item.id}">수정</button>
                 <button type="button" class="ts-button danger sm del-btn" data-id="${item.id}">삭제</button>
@@ -1144,15 +1207,214 @@
   }
 
   function switchClosetSubView(sub) {
-    closetSubView = sub === 'report' ? 'report' : sub === 'travel' ? 'travel' : 'list';
+    closetSubView = sub === 'report' ? 'report' : sub === 'travel' ? 'travel' : sub === 'shop' ? 'shop' : 'list';
     document.querySelectorAll('#closetSubTabGroup .seg-btn').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.sub === closetSubView));
     });
     if ($('closetListPane')) $('closetListPane').hidden = closetSubView !== 'list';
+    if ($('closetShopPane')) $('closetShopPane').hidden = closetSubView !== 'shop';
     if ($('closetReportPane')) $('closetReportPane').hidden = closetSubView !== 'report';
     if ($('closetTravelPane')) $('closetTravelPane').hidden = closetSubView !== 'travel';
+    if (closetSubView === 'shop') updateShopVisualPreview();
     if (closetSubView === 'report') renderClosetReport();
     if (closetSubView === 'travel') renderCitySelect();
+  }
+
+  // -------------------- Shopping Match Tester ("살까 말까 체크") --------------------
+  let shopPendingPhotoDataUrl = null;
+  let shopPendingPhotoUrl = null;
+  let shopLastCandidate = null;
+
+  function buildShopColorPalette() {
+    const pal = $('shopColorPalette');
+    if (!pal) return;
+    pal.innerHTML = Object.entries(Engine.COLOR_META)
+      .map(
+        ([key, meta]) => `
+        <button type="button" class="color-swatch-btn" data-color="${key}" title="${meta.label}" aria-label="${meta.label}" style="background:${meta.hex};"></button>
+      `
+      )
+      .join('');
+    pal.addEventListener('click', (e) => {
+      const btn = e.target.closest('.color-swatch-btn');
+      if (btn) {
+        selectShopColor(btn.dataset.color);
+        updateShopVisualPreview();
+      }
+    });
+    selectShopColor($('shopItemColor')?.value || 'navy');
+  }
+
+  function selectShopColor(colorKey) {
+    if ($('shopItemColor')) $('shopItemColor').value = colorKey;
+    document.querySelectorAll('#shopColorPalette .color-swatch-btn').forEach((b) => {
+      b.classList.toggle('selected', b.dataset.color === colorKey);
+    });
+    if ($('shopColorLabel')) {
+      $('shopColorLabel').textContent = Engine.COLOR_META[colorKey]?.label || colorKey;
+    }
+  }
+
+  function getShopCandidateDraft() {
+    const minT = Number($('shopItemMinTemp')?.value ?? 10);
+    const maxT = Number($('shopItemMaxTemp')?.value ?? 22);
+    return {
+      name: ($('shopItemName')?.value || '').trim() || '쇼핑 후보 아이템',
+      category: $('shopItemCategory')?.value || 'top',
+      color: $('shopItemColor')?.value || 'navy',
+      pattern: $('shopItemPattern')?.value || 'solid',
+      style: $('shopItemStyle')?.value || '캐주얼',
+      minTemp: Math.min(minT, maxT),
+      maxTemp: Math.max(minT, maxT),
+      rainOk: true,
+      photo: shopPendingPhotoDataUrl || '',
+      photoUrl: shopPendingPhotoUrl || ''
+    };
+  }
+
+  function updateShopVisualPreview() {
+    const box = $('shopVisualPreview');
+    const clearBtn = $('shopClearPhotoBtn');
+    if (!box) return;
+    const src = shopPendingPhotoDataUrl || shopPendingPhotoUrl;
+    if (clearBtn) clearBtn.hidden = !src;
+    if (src) {
+      const isCutout = Visuals && Visuals.isCutoutImage ? Visuals.isCutoutImage(src) : false;
+      box.className = 'photo-preview-stage has-photo';
+      box.innerHTML = `<img class="${isCutout ? 'is-cutout' : ''}" src="${escapeHtml(src)}" alt="쇼핑 후보 미리보기" />`;
+    } else {
+      box.className = 'photo-preview-stage';
+      box.innerHTML = Visuals.renderGarmentSvg(getShopCandidateDraft());
+    }
+  }
+
+  function renderShopMatchResult() {
+    const out = $('shopTestOutput');
+    if (!out || !Engine.evaluateShoppingCandidate) return;
+    const draft = getShopCandidateDraft();
+    shopLastCandidate = draft;
+    const res = Engine.evaluateShoppingCandidate(wardrobe, draft);
+
+    const dupHtml =
+      res.similarItems.length > 0
+        ? res.similarItems
+            .map(({ item, similarity, reasons }) => {
+              const col = Engine.COLOR_META[item.color]?.label || item.color;
+              return `
+                <div class="shop-dup-row">
+                  <div class="shop-dup-thumb">${Visuals.renderItemVisualHtml(item)}</div>
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-size:0.84rem; font-weight:630; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.name)}</div>
+                    <div style="font-size:0.74rem; color:var(--ink-muted);">${col} · ${item.minTemp}~${item.maxTemp}°C · ${escapeHtml(reasons.join(', '))}</div>
+                  </div>
+                  <span style="font-size:0.76rem; font-weight:700; color:${similarity >= 75 ? 'var(--signal-bad)' : 'var(--signal-warn)'}; white-space:nowrap;">유사 ${similarity}%</span>
+                </div>
+              `;
+            })
+            .join('')
+        : `<div style="font-size:0.82rem; color:var(--signal-ok); padding:0.55rem 0.7rem; background:var(--signal-ok-bg); border-radius:9px;">내 옷장에 겹치는 비슷한 아이템이 없습니다!</div>`;
+
+    const combosHtml =
+      res.topCombos.length > 0
+        ? res.topCombos
+            .map((c, idx) => {
+              const pieces = [c.outer, c.top, c.bottom, c.shoes].filter(Boolean);
+              const tiles = pieces
+                .map((p) => {
+                  const isCand = p.id === '__shop_candidate__';
+                  return `
+                    <div class="shop-mini-tile ${isCand ? 'is-candidate' : ''}" title="${escapeHtml(p.name)}">
+                      <div class="shop-mini-stage">${Visuals.renderItemVisualHtml(p)}</div>
+                      <div class="shop-mini-name">${isCand ? '★ ' : ''}${escapeHtml(p.name)}</div>
+                    </div>
+                  `;
+                })
+                .join('');
+              return `
+                <div class="shop-combo-card">
+                  <div class="shop-combo-head">
+                    <strong>추천 조합 ${idx + 1}</strong>
+                    <span>${escapeHtml(c.reason)}</span>
+                  </div>
+                  <div class="shop-mini-lookbook">${tiles}</div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<div style="font-size:0.82rem; color:var(--ink-muted); padding:0.7rem; background:var(--surface); border-radius:9px; border:1px solid var(--line);">현재 옷장에서 기온·스타일이 겹치는 짝꿍 아이템이 부족합니다.</div>`;
+
+    out.innerHTML = `
+      <div class="shop-verdict-banner state-${res.verdict.level}">
+        <span class="shop-verdict-badge">${escapeHtml(res.verdict.badge)}</span>
+        <div class="shop-verdict-headline">${escapeHtml(res.verdict.headline)}</div>
+        <div class="shop-verdict-advice">${escapeHtml(res.verdict.advice)}</div>
+      </div>
+
+      <div class="shop-metrics-row">
+        <div class="shop-metric-card">
+          <div class="shop-metric-label">기존 옷과 가능한 코디</div>
+          <div class="shop-metric-val">${res.totalGoodCombos}가지</div>
+        </div>
+        <div class="shop-metric-card">
+          <div class="shop-metric-label">내 옷장 유사·중복 옷</div>
+          <div class="shop-metric-val">${res.similarItems.length}벌</div>
+        </div>
+      </div>
+
+      <div class="section-subhead" style="margin-bottom:0.4rem;">
+        <h3>비슷한 기존 옷 체크</h3>
+        <span class="section-submeta">카테고리 · 색상 · 기온 비교</span>
+      </div>
+      <div class="shop-dup-list">${dupHtml}</div>
+
+      <div class="section-subhead" style="margin-bottom:0.4rem;">
+        <h3>사면 바로 입을 수 있는 조합 (★ = 후보)</h3>
+        <span class="section-submeta">상위 ${res.topCombos.length}개 미리보기</span>
+      </div>
+      <div class="shop-combo-list">${combosHtml}</div>
+
+      <div class="action-row" style="justify-content:flex-end;">
+        <button id="addTestedItemToClosetBtn" type="button" class="ts-button sm">이 옷 내 옷장에 바로 등록</button>
+      </div>
+    `;
+  }
+
+  async function runShopAiFill(payload) {
+    const statusEl = $('shopAiStatus');
+    const btn = $('shopAiAnalyzeBtn');
+    if (statusEl) {
+      statusEl.className = 'ai-auto-status';
+      statusEl.textContent = '✨ AI가 상품 정보를 분석하고 옷장 궁합을 계산하는 중...';
+    }
+    if (btn) btn.disabled = true;
+    try {
+      let item = null;
+      try {
+        item = await callAnalyzeGarmentApi(payload);
+      } catch (_) {
+        item = guessGarmentLocally(payload.query || payload.hintText || '새 옷');
+      }
+      if (item) {
+        if ($('shopItemName')) $('shopItemName').value = item.name || '';
+        if ($('shopItemCategory')) $('shopItemCategory').value = item.category || 'top';
+        if ($('shopItemPattern')) $('shopItemPattern').value = item.pattern || (Engine.detectPattern ? Engine.detectPattern(item) : 'solid');
+        if ($('shopItemStyle')) $('shopItemStyle').value = item.style || '캐주얼';
+        if ($('shopItemMinTemp')) $('shopItemMinTemp').value = item.minTemp ?? 10;
+        if ($('shopItemMaxTemp')) $('shopItemMaxTemp').value = item.maxTemp ?? 22;
+        if (item.color && Engine.COLOR_META[item.color]) selectShopColor(item.color);
+        if (item.imageUrl && !shopPendingPhotoDataUrl) {
+          shopPendingPhotoUrl = item.imageUrl;
+        }
+        updateShopVisualPreview();
+        renderShopMatchResult();
+        if (statusEl) {
+          statusEl.className = 'ai-auto-status ok';
+          statusEl.textContent = `✨ "${item.name}" 분석 완료 — 오른쪽에서 내 옷장 궁합을 확인하세요!`;
+        }
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   function renderTravelPlan(destName, plan) {
@@ -1662,6 +1924,7 @@
     $('itemMaxTemp').value = item ? item.maxTemp : 18;
     $('itemRainOk').checked = item ? !!item.rainOk : true;
     $('itemAvailable').checked = item ? item.available !== false : true;
+    if ($('itemArchived')) $('itemArchived').checked = item ? item.archived === true : false;
     $('itemPhotoInput').value = '';
     if ($('aiScanPhotoInput')) $('aiScanPhotoInput').value = '';
     if ($('aiQueryInput')) $('aiQueryInput').value = '';
@@ -2383,7 +2646,50 @@
       saveWardrobe();
       renderHistory();
       renderClosetReport();
+      renderWearFeedbackBar();
       showToast('오늘의 착용 코디로 기록했습니다.');
+    });
+
+    // Temperature Feedback Auto-Learning ("오늘 추웠어요 / 딱 좋았어요 / 더웠어요")
+    $('wearFeedbackBox')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.feedback-chip');
+      if (!btn || !Engine.applyWearFeedback) return;
+      const fb = btn.dataset.fb;
+      const todayKey = Engine.formatDateKey(new Date());
+      let todayEntry = (wardrobe.history || []).find((h) => h.date === todayKey);
+
+      if (!todayEntry) {
+        const combo = getActiveCombo();
+        if (!combo) {
+          showToast('피드백을 기록할 추천 코디가 없습니다.');
+          return;
+        }
+        const items = [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean);
+        todayEntry = {
+          date: todayKey,
+          temp: Math.round(currentWeather.temp),
+          style: combo.targetStyle || currentRecommendation?.targetStyle || '',
+          itemIds: items.map((i) => i.id),
+          names: items.map((i) => i.name)
+        };
+        wardrobe.history = (wardrobe.history || []).filter((h) => h.date !== todayKey);
+        wardrobe.history.unshift(todayEntry);
+        wardrobe.history = wardrobe.history.slice(0, 180);
+      }
+
+      const effTemp = currentRecommendation?.effTemp ?? currentWeather.feelsLike ?? currentWeather.temp;
+      const learned = Engine.applyWearFeedback(wardrobe, fb, effTemp, todayEntry.itemIds);
+      if (learned) {
+        todayEntry.feedback = fb;
+        todayEntry.feedbackSummary = learned.summary;
+        // Sync sensitivity slider UI
+        const sensVal = Number(wardrobe.settings?.tempSensitivity ?? 0);
+        if ($('tempSensitivityRange')) $('tempSensitivityRange').value = String(sensVal);
+        if ($('tempSensitivityLabel')) $('tempSensitivityLabel').textContent = formatSensitivityLabel(sensVal);
+        saveWardrobe();
+        renderAll();
+        showToast(`자동 온도 학습 완료: ${learned.summary}`);
+      }
     });
 
     $('favComboBtn')?.addEventListener('click', () => {
@@ -2575,10 +2881,185 @@
       if ($('packProgressBadge')) $('packProgressBadge').textContent = `${done} / ${all.length} 완료`;
     });
 
-    // Closet controls
+    // Closet controls (Search, Category, Season Archive Box, Sample Cleanup)
     $('closetSearch').addEventListener('input', renderClosetGrid);
     $('categoryFilter').addEventListener('change', renderClosetGrid);
+    $('seasonBoxFilter')?.addEventListener('change', renderClosetGrid);
     $('onlyAvailableChk').addEventListener('change', renderClosetGrid);
+
+    $('autoArchiveOffSeasonBtn')?.addEventListener('click', () => {
+      if (!Engine.isOffSeasonForTemp) return;
+      const refTemp = currentWeather?.feelsLike ?? currentWeather?.temp ?? 15;
+      let count = 0;
+      wardrobe.items.forEach((it) => {
+        if (it.archived !== true && Engine.isOffSeasonForTemp(it, refTemp)) {
+          it.archived = true;
+          count++;
+        }
+      });
+      if (count === 0) {
+        showToast(`현재 기온(${Math.round(refTemp)}°C) 기준으로 새로 숨길 비시즌 옷이 없습니다.`);
+        return;
+      }
+      saveWardrobe();
+      renderAll();
+      showToast(`비시즌 옷 ${count}벌을 계절 보관함으로 숨겼습니다. (언제든 꺼낼 수 있어요)`);
+    });
+
+    $('unarchiveAllBtn')?.addEventListener('click', () => {
+      let count = 0;
+      wardrobe.items.forEach((it) => {
+        if (it.archived === true) {
+          it.archived = false;
+          count++;
+        }
+      });
+      if (count === 0) return;
+      saveWardrobe();
+      renderAll();
+      showToast(`계절 보관함에서 ${count}벌을 모두 꺼냈습니다.`);
+    });
+
+    $('clearSamplesBtn')?.addEventListener('click', () => {
+      if (!Engine.isSampleItem) return;
+      const samples = wardrobe.items.filter((i) => Engine.isSampleItem(i));
+      const userOwnCount = wardrobe.items.length - samples.length;
+      if (samples.length === 0) return;
+      const msg =
+        userOwnCount > 0
+          ? `기본 샘플 옷 ${samples.length}벌을 한 번에 삭제할까요?\n(직접 등록한 내 옷 ${userOwnCount}벌은 그대로 유지됩니다.)`
+          : `기본 샘플 옷 ${samples.length}벌을 모두 비우고 빈 옷장에서 시작할까요?`;
+      if (!confirm(msg)) return;
+      wardrobe.items = wardrobe.items.filter((i) => !Engine.isSampleItem(i));
+      saveWardrobe();
+      renderAll();
+      showToast(`샘플 옷 ${samples.length}벌을 깔끔하게 정리했습니다.`);
+    });
+
+    // Shopping Match Tester ("살까 말까 체크") events
+    $('shopTestForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      renderShopMatchResult();
+    });
+
+    ['shopItemName', 'shopItemCategory', 'shopItemPattern', 'shopItemStyle', 'shopItemMinTemp', 'shopItemMaxTemp'].forEach((id) => {
+      $(id)?.addEventListener('input', () => {
+        if (id === 'shopItemName') {
+          const val = $('shopItemName').value;
+          const autoCol = detectColorFromText(val);
+          if (autoCol) selectShopColor(autoCol);
+          if ($('shopItemPattern') && Engine.detectPattern) {
+            $('shopItemPattern').value = Engine.detectPattern({ name: val });
+          }
+        }
+        updateShopVisualPreview();
+      });
+      $(id)?.addEventListener('change', updateShopVisualPreview);
+    });
+
+    $('shopPhotoInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await resizeImageToDataUrl(file, 480);
+        shopPendingPhotoDataUrl = dataUrl;
+        shopPendingPhotoUrl = null;
+        const detCol = await extractDominantGarmentColor(dataUrl);
+        if (detCol) selectShopColor(detCol);
+        updateShopVisualPreview();
+        await runShopAiFill({ mode: 'photo', imageBase64: dataUrl, hintText: $('shopItemName')?.value?.trim() || '' });
+      } catch (_) {
+        showToast('사진을 불러오지 못했습니다.');
+      }
+      e.target.value = '';
+    });
+
+    $('shopPastePhotoBtn')?.addEventListener('click', async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.read) {
+          showToast('이 브라우저에서는 Ctrl+V로 직접 붙여넣어 주세요.');
+          return;
+        }
+        const items = await navigator.clipboard.read();
+        for (const ci of items) {
+          const imgType = ci.types.find((t) => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await ci.getType(imgType);
+            const dataUrl = await resizeImageToDataUrl(blob, 480);
+            shopPendingPhotoDataUrl = dataUrl;
+            shopPendingPhotoUrl = null;
+            const detCol = await extractDominantGarmentColor(dataUrl);
+            if (detCol) selectShopColor(detCol);
+            updateShopVisualPreview();
+            await runShopAiFill({ mode: 'photo', imageBase64: dataUrl, hintText: $('shopItemName')?.value?.trim() || '' });
+            return;
+          }
+        }
+        showToast('클립보드에 복사된 이미지가 없습니다.');
+      } catch (_) {
+        showToast('클립보드 이미지를 읽지 못했습니다. Ctrl+V를 눌러보세요.');
+      }
+    });
+
+    $('shopClearPhotoBtn')?.addEventListener('click', () => {
+      shopPendingPhotoDataUrl = null;
+      shopPendingPhotoUrl = null;
+      updateShopVisualPreview();
+    });
+
+    $('shopAiAnalyzeBtn')?.addEventListener('click', () => {
+      const q = ($('shopQueryInput')?.value || '').trim();
+      if (!q) {
+        showToast('쇼핑몰 링크나 상품명을 입력해 주세요.');
+        $('shopQueryInput')?.focus();
+        return;
+      }
+      runShopAiFill({ mode: 'query', query: q });
+    });
+
+    $('shopTestOutput')?.addEventListener('click', async (e) => {
+      const addBtn = e.target.closest('#addTestedItemToClosetBtn');
+      if (!addBtn || !shopLastCandidate) return;
+      addBtn.disabled = true;
+      addBtn.textContent = '등록 중...';
+      try {
+        const id = `item-${Date.now()}`;
+        const newItem = {
+          id,
+          name: shopLastCandidate.name,
+          category: shopLastCandidate.category,
+          color: shopLastCandidate.color,
+          pattern: shopLastCandidate.pattern || 'solid',
+          style: shopLastCandidate.style || '캐주얼',
+          minTemp: shopLastCandidate.minTemp,
+          maxTemp: shopLastCandidate.maxTemp,
+          rainOk: true,
+          available: true,
+          archived: false
+        };
+        if (shopPendingPhotoDataUrl) {
+          if (Cloud && Cloud.isConfigured()) {
+            try {
+              newItem.photoUrl = await Cloud.uploadGarmentPhoto(id, shopPendingPhotoDataUrl);
+            } catch (_) {
+              newItem.photo = shopPendingPhotoDataUrl;
+            }
+          } else {
+            newItem.photo = shopPendingPhotoDataUrl;
+          }
+        } else if (shopPendingPhotoUrl) {
+          newItem.photoUrl = shopPendingPhotoUrl;
+        }
+        wardrobe.items.unshift(newItem);
+        await saveWardrobe();
+        renderAll();
+        switchClosetSubView('list');
+        showToast(`"${newItem.name}"을(를) 내 옷장에 바로 등록했습니다!`);
+      } finally {
+        addBtn.disabled = false;
+        addBtn.textContent = '이 옷 내 옷장에 바로 등록';
+      }
+    });
 
     $('addItemBtn').addEventListener('click', (e) => openItemModal(null, e.currentTarget));
     $('closeModalBtn').addEventListener('click', closeItemModal);
@@ -2723,9 +3204,11 @@
       }
     });
 
-    // PC Ctrl+V / native paste event inside Add/Edit Garment Modal
+    // PC Ctrl+V / native paste event inside Add/Edit Garment Modal or Shopping Match Tester
     document.addEventListener('paste', async (e) => {
-      if (!$('itemModal')?.classList.contains('open')) return;
+      const inModal = $('itemModal')?.classList.contains('open');
+      const inShop = !$('view-closet')?.hidden && closetSubView === 'shop';
+      if (!inModal && !inShop) return;
       const cd = e.clipboardData;
       if (!cd || !cd.items) return;
       for (const item of cd.items) {
@@ -2734,7 +3217,17 @@
           if (blob) {
             e.preventDefault();
             try {
-              await attachPhotoBlob(blob, '클립보드 사진');
+              if (inModal) {
+                await attachPhotoBlob(blob, '클립보드 사진');
+              } else {
+                const dataUrl = await resizeImageToDataUrl(blob, 480);
+                shopPendingPhotoDataUrl = dataUrl;
+                shopPendingPhotoUrl = null;
+                const detCol = await extractDominantGarmentColor(dataUrl);
+                if (detCol) selectShopColor(detCol);
+                updateShopVisualPreview();
+                await runShopAiFill({ mode: 'photo', imageBase64: dataUrl, hintText: $('shopItemName')?.value?.trim() || '' });
+              }
             } catch (_) {
               showToast('붙여넣은 사진을 처리하지 못했습니다.');
             }
@@ -2770,7 +3263,8 @@
         color: $('itemColor').value || 'black',
         pattern: patternVal,
         style: $('itemStyle').value,
-        available: $('itemAvailable').checked
+        available: $('itemAvailable').checked,
+        archived: $('itemArchived') ? $('itemArchived').checked : false
       };
       if (silhouetteVal) newItem.silhouette = silhouetteVal;
 
@@ -2809,6 +3303,17 @@
     });
 
     $('closetGrid').addEventListener('click', (e) => {
+      const archiveBtn = e.target.closest('.archive-btn');
+      if (archiveBtn) {
+        const item = wardrobe.items.find((i) => i.id === archiveBtn.dataset.id);
+        if (item) {
+          item.archived = !item.archived;
+          saveWardrobe();
+          renderAll();
+          showToast(item.archived ? `"${item.name}"을(를) 계절 보관함으로 숨겼습니다.` : `"${item.name}"을(를) 활성 옷장으로 꺼냈습니다.`);
+        }
+        return;
+      }
       const dupBtn = e.target.closest('.dup-btn');
       if (dupBtn) {
         const item = wardrobe.items.find((i) => i.id === dupBtn.dataset.id);
@@ -3149,6 +3654,7 @@
   }
 
   buildColorPalette();
+  buildShopColorPalette();
   bindEvents();
   applyShareModeUI();
 
