@@ -3,6 +3,7 @@
 
   const Engine = window.WeatherClosetEngine;
   const Providers = window.WeatherProviders;
+  const Scene = window.WeatherScene;
   const Visuals = window.GarmentVisuals;
   const Cloud = window.CloudSync;
   const STORAGE_KEY = 'weather_closet_data_v1';
@@ -269,6 +270,9 @@
     document.querySelectorAll('.view').forEach((panel) => {
       panel.hidden = panel.id !== `view-${viewName}`;
     });
+    if (Scene) {
+      requestAnimationFrame(() => Scene.refreshAll());
+    }
   }
 
   // Rendering
@@ -296,12 +300,22 @@
     $('scopeCity').textContent = currentWeather.city || '서울';
     $('scopeTemp').textContent = `${Math.round(currentWeather.temp)}°C`;
     $('scopeRange').textContent = `체감 ${Math.round(currentWeather.feelsLike)}° · 최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}°`;
+    if ($('heroWeatherBadge')) {
+      const srcSuffix = currentWeather.primarySourceName ? ` · ${currentWeather.primarySourceName}` : '';
+      $('heroWeatherBadge').textContent = `${info.label}${srcSuffix}`;
+    }
     if (airEval) {
       $('scopeAir').textContent = `US AQI ${airEval.usAqi.value} (${airEval.usAqi.short}) · 환경부 ${airEval.korea.label} · 황사 ${airEval.dust}`;
-      $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+      const condStr = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+      $('weatherConditionText').textContent = condStr;
+      if ($('heroWindMeta')) $('heroWindMeta').textContent = `습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h · 강수확률 ${Math.round(currentWeather.precipProb || 0)}%`;
     } else {
       $('scopeAir').textContent = `미세먼지 ${rec.mask.gradeText} (PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)})`;
       $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+      if ($('heroWindMeta')) $('heroWindMeta').textContent = `습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+    }
+    if (Scene && $('heroWeatherCanvas')) {
+      Scene.mount($('heroWeatherCanvas'), currentWeather, 'auto');
     }
   }
 
@@ -575,9 +589,10 @@
 
     el.className = `ios-widget size-${size} ${themeClass}`;
     const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean) : [];
+    let bodyHtml = '';
 
     if (size === 'small') {
-      el.innerHTML = `
+      bodyHtml = `
         <div class="w-row">
           <div>
             <div style="font-size:10.5px; font-weight:600;">${escapeHtml(currentWeather.city.split(' ')[0])}</div>
@@ -592,11 +607,8 @@
           ${items.slice(0, 2).map((it) => renderWidgetVisualTile(it, false)).join('') || `<div class="w-muted">${escapeHtml(rec.generalTip)}</div>`}
         </div>
       `;
-      return;
-    }
-
-    if (size === 'medium') {
-      el.innerHTML = `
+    } else if (size === 'medium') {
+      bodyHtml = `
         <div class="w-row">
           <div>
             <div style="font-size:11px; font-weight:600;">${escapeHtml(currentWeather.city)} · ${info.label} · ${rec.targetStyle}</div>
@@ -611,33 +623,38 @@
           ${items.slice(0, 4).map((it) => renderWidgetVisualTile(it, false)).join('') || `<div class="w-line">${escapeHtml(rec.generalTip)}</div>`}
         </div>
       `;
-      return;
-    }
-
-    // Large 4x4
-    el.innerHTML = `
-      <div>
-        <div class="w-row">
-          <div>
-            <div style="font-size:12px; font-weight:600;">${escapeHtml(currentWeather.city)} · ${rec.targetStyle}룩</div>
-            <div style="font-size:34px; font-weight:700; line-height:1.05;">${Math.round(currentWeather.temp)}° <span class="w-muted" style="font-size:12px;">체감 ${Math.round(currentWeather.feelsLike)}°</span></div>
-            <div class="w-muted">최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}° · ${info.label}</div>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
-            <span class="w-chip">${rec.umbrella.title}</span>
-            <span class="w-chip">${rec.mask.title}</span>
+    } else {
+      // Large 4x4
+      bodyHtml = `
+        <div>
+          <div class="w-row">
+            <div>
+              <div style="font-size:12px; font-weight:600;">${escapeHtml(currentWeather.city)} · ${rec.targetStyle}룩</div>
+              <div style="font-size:34px; font-weight:700; line-height:1.05;">${Math.round(currentWeather.temp)}° <span class="w-muted" style="font-size:12px;">체감 ${Math.round(currentWeather.feelsLike)}°</span></div>
+              <div class="w-muted">최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}° · ${info.label}</div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
+              <span class="w-chip">${rec.umbrella.title}</span>
+              <span class="w-chip">${rec.mask.title}</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="w-visual-grid-large">
-        ${items.slice(0, 4).map((it) => renderWidgetVisualTile(it, true)).join('') || `<div class="w-line">${escapeHtml(rec.generalTip)}</div>`}
-      </div>
+        <div class="w-visual-grid-large">
+          ${items.slice(0, 4).map((it) => renderWidgetVisualTile(it, true)).join('') || `<div class="w-line">${escapeHtml(rec.generalTip)}</div>`}
+        </div>
 
-      <div class="w-muted" style="font-size:10.5px; margin-top:8px;">
-        PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)}${combo?.acc ? ` · 소품: ${escapeHtml(combo.acc.name)}` : ''}
-      </div>
-    `;
+        <div class="w-muted" style="font-size:10.5px; margin-top:8px;">
+          PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)}${combo?.acc ? ` · 소품: ${escapeHtml(combo.acc.name)}` : ''}
+        </div>
+      `;
+    }
+
+    el.innerHTML = `<canvas class="scene-canvas" aria-hidden="true"></canvas><div class="widget-content">${bodyHtml}</div>`;
+    if (Scene) {
+      const canvas = el.querySelector('.scene-canvas');
+      if (canvas) Scene.mount(canvas, currentWeather, theme);
+    }
   }
 
   function renderHistory() {

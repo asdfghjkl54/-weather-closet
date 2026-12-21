@@ -21,6 +21,7 @@ const INLINE_CLOUD_CONFIG = {
   syncKey: ""
 };
 
+const PWA_APP_URL = "https://asdfghjkl54.github.io/-weather-closet/";
 const CLOUD_CONFIG_FILENAME = "wardrobe-cloud.json";
 const WARDROBE_FILENAME = "wardrobe.json";
 const WEATHER_CACHE_FILENAME = "weather-closet-cache.json";
@@ -899,6 +900,202 @@ function addVisualTile(parent, item, visual, colors, opts) {
   labelT.minimumScaleFactor = 0.8;
 }
 
+function resolveSceneType(weather) {
+  const code = Number(weather.weatherCode ?? 0);
+  const dust = Number(weather.dust ?? 0);
+  const pm10 = Number(weather.pm10 ?? 0);
+  const aqi = Number(weather.usAqi ?? 0);
+  if (code >= 95) return "thunder";
+  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return "snow";
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+  if (dust >= 60 || pm10 >= 145 || aqi >= 150) return "dust";
+  if (code === 3 || code === 45 || code === 48) return "cloudy";
+  const hr = new Date().getHours();
+  if (hr < 6 || hr >= 19) return "clear-night";
+  return "sunny";
+}
+
+function lerpHex(hexA, hexB, t) {
+  const parse = (h) => {
+    const c = h.replace("#", "");
+    const n = parseInt(c, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const [r1, g1, b1] = parse(hexA);
+  const [r2, g2, b2] = parse(hexB);
+  const ch = (a, b) => Math.round(a + (b - a) * t).toString(16).padStart(2, "0");
+  return `#${ch(r1, r2)}${ch(g1, g2)}${ch(b1, b2)}`;
+}
+
+function drawWeatherBackground(weather, sizeName, themeParam) {
+  const dims = sizeName === "small" ? [340, 340] : sizeName === "large" ? [720, 740] : [720, 340];
+  const [W, H] = dims;
+  const scene = resolveSceneType(weather);
+  const isLight = themeParam === "light";
+
+  const skyPairs = isLight
+    ? {
+        thunder: ["#cbd5e1", "#94a3b8"],
+        rain: ["#dce5ee", "#b9c9d8"],
+        snow: ["#e2ebf5", "#cbd8e6"],
+        dust: ["#efe3ce", "#d9c5a0"],
+        cloudy: ["#e6ecf2", "#cfd9e3"],
+        "clear-night": ["#dce4f2", "#c0cde3"],
+        sunny: ["#e3f0fb", "#c5dff4"]
+      }
+    : themeParam === "dark"
+      ? {
+          thunder: ["#0e131d", "#1c2436"],
+          rain: ["#111924", "#1f2c3c"],
+          snow: ["#162030", "#253449"],
+          dust: ["#292219", "#3d3222"],
+          cloudy: ["#171e29", "#273242"],
+          "clear-night": ["#0b1324", "#182642"],
+          sunny: ["#132338", "#1e3857"]
+        }
+      : {
+          thunder: ["#141b29", "#273144"],
+          rain: ["#233244", "#374a5f"],
+          snow: ["#3b506b", "#5d7491"],
+          dust: ["#6e593d", "#927954"],
+          cloudy: ["#3f5368", "#5c7288"],
+          "clear-night": ["#0f1c36", "#1e345c"],
+          sunny: ["#25639a", "#4b8bc4"]
+        };
+
+  const [topHex, botHex] = skyPairs[scene] || ["#25639a", "#4b8bc4"];
+  const dc = new DrawContext();
+  dc.size = new Size(W, H);
+  dc.opaque = true;
+  dc.respectScreenScale = false;
+
+  // Smooth banded gradient sky
+  const bands = 24;
+  const bandH = Math.ceil(H / bands) + 1;
+  for (let i = 0; i < bands; i++) {
+    dc.setFillColor(new Color(lerpHex(topHex, botHex, i / (bands - 1))));
+    dc.fillRect(new Rect(0, Math.floor((H * i) / bands), W, bandH));
+  }
+
+  // Deterministic pseudo-random generator for crisp consistent artwork
+  let seed = (Math.round((weather.temp || 0) * 10) + (weather.weatherCode || 0) * 31 + W) >>> 0;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const drawCloud = (cx, cy, rw, rh, col) => {
+    dc.setFillColor(col);
+    dc.fillEllipse(new Rect(cx - rw, cy - rh, rw * 2, rh * 2));
+    dc.fillEllipse(new Rect(cx - rw * 1.4, cy - rh * 0.65, rw * 1.3, rh * 1.5));
+    dc.fillEllipse(new Rect(cx + rw * 0.15, cy - rh * 0.7, rw * 1.25, rh * 1.45));
+  };
+
+  if (scene === "sunny") {
+    const sx = W * 0.84;
+    const sy = H * 0.2;
+    const sunCol = isLight ? "#f59e0b" : "#fef08a";
+    for (const [r, a] of [[150, 0.12], [100, 0.18], [58, 0.28], [28, 0.45]]) {
+      dc.setFillColor(new Color(sunCol, a));
+      dc.fillEllipse(new Rect(sx - r, sy - r, r * 2, r * 2));
+    }
+    const cCol = new Color("#ffffff", isLight ? 0.5 : 0.16);
+    drawCloud(W * 0.22, H * 0.22, 72, 26, cCol);
+    drawCloud(W * 0.62, H * 0.34, 88, 28, new Color("#ffffff", isLight ? 0.4 : 0.12));
+  } else if (scene === "clear-night") {
+    const sx = W * 0.84;
+    const sy = H * 0.22;
+    dc.setFillColor(new Color("#e2e8f0", 0.14));
+    dc.fillEllipse(new Rect(sx - 56, sy - 56, 112, 112));
+    dc.setFillColor(new Color("#f8fafc", isLight ? 0.45 : 0.88));
+    dc.fillEllipse(new Rect(sx - 20, sy - 20, 40, 40));
+    dc.setFillColor(new Color(topHex));
+    dc.fillEllipse(new Rect(sx - 11, sy - 24, 36, 36));
+    for (let i = 0; i < 42; i++) {
+      const r = 1.5 + rand() * 3;
+      dc.setFillColor(new Color(isLight ? "#334155" : "#f8fafc", 0.25 + rand() * 0.65));
+      dc.fillEllipse(new Rect(rand() * W, rand() * H * 0.75, r, r));
+    }
+  } else if (scene === "cloudy") {
+    for (let i = 0; i < 6; i++) {
+      drawCloud(
+        W * (0.1 + i * 0.18),
+        H * (0.14 + (i % 3) * 0.16),
+        75 + rand() * 45,
+        24 + rand() * 14,
+        new Color("#ffffff", isLight ? 0.48 : 0.15)
+      );
+    }
+  } else if (scene === "rain" || scene === "thunder") {
+    const cloudCol = new Color(isLight ? "#475569" : "#0f172a", scene === "thunder" ? 0.36 : 0.24);
+    for (let i = 0; i < 6; i++) {
+      drawCloud(W * (0.08 + i * 0.18), H * 0.12, 85, 30, cloudCol);
+    }
+    const dropCount = scene === "thunder" ? 72 : 58;
+    for (let i = 0; i < dropCount; i++) {
+      const x = rand() * (W + 80) - 20;
+      const y = rand() * H;
+      const len = 18 + rand() * 26;
+      const p = new Path();
+      p.move(new Point(x, y));
+      p.addLine(new Point(x - len * 0.28, y + len));
+      dc.addPath(p);
+      dc.setStrokeColor(new Color(isLight ? "#1e3a5f" : "#dbeafe", 0.22 + rand() * 0.36));
+      dc.setLineWidth(1.8 + rand() * 1.4);
+      dc.strokePath();
+    }
+    if (scene === "thunder") {
+      const bx = W * 0.66;
+      const pts = [
+        [bx, 0],
+        [bx - 24, H * 0.2],
+        [bx + 8, H * 0.24],
+        [bx - 30, H * 0.48],
+        [bx - 2, H * 0.51],
+        [bx - 34, H * 0.72]
+      ];
+      // Glow stroke
+      const gp = new Path();
+      gp.move(new Point(pts[0][0], pts[0][1]));
+      for (let i = 1; i < pts.length; i++) gp.addLine(new Point(pts[i][0], pts[i][1]));
+      dc.addPath(gp);
+      dc.setStrokeColor(new Color("#7dd3fc", 0.42));
+      dc.setLineWidth(11);
+      dc.strokePath();
+      // Core bolt
+      const cp = new Path();
+      cp.move(new Point(pts[0][0], pts[0][1]));
+      for (let i = 1; i < pts.length; i++) cp.addLine(new Point(pts[i][0], pts[i][1]));
+      dc.addPath(cp);
+      dc.setStrokeColor(new Color("#fef9c3", 0.96));
+      dc.setLineWidth(3.6);
+      dc.strokePath();
+    }
+  } else if (scene === "snow") {
+    // Bottom snowdrift curve
+    dc.setFillColor(new Color("#ffffff", isLight ? 0.55 : 0.14));
+    dc.fillEllipse(new Rect(-W * 0.1, H - 46, W * 0.75, 90));
+    dc.fillEllipse(new Rect(W * 0.45, H - 38, W * 0.7, 82));
+    for (let i = 0; i < 65; i++) {
+      const r = 3 + rand() * 7;
+      dc.setFillColor(new Color(isLight ? "#335276" : "#ffffff", isLight ? 0.22 + rand() * 0.3 : 0.35 + rand() * 0.55));
+      dc.fillEllipse(new Rect(rand() * W, rand() * H, r, r));
+    }
+  } else if (scene === "dust") {
+    for (let i = 0; i < 4; i++) {
+      dc.setFillColor(new Color(isLight ? "#b4823e" : "#f5d698", 0.12));
+      dc.fillEllipse(new Rect(-40 + i * (W * 0.25), H * (0.15 + i * 0.2), W * 0.65, 56));
+    }
+    for (let i = 0; i < 55; i++) {
+      const r = 2.5 + rand() * 4.5;
+      dc.setFillColor(new Color(isLight ? "#92622a" : "#fde6b2", 0.2 + rand() * 0.35));
+      dc.fillEllipse(new Rect(rand() * W, rand() * H, r, r));
+    }
+  }
+
+  return dc.getImage();
+}
+
 async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
   const info = getWeatherInfo(weather.weatherCode);
   const colors = getThemeColors(themeParam, info.theme);
@@ -910,12 +1107,8 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
   const visuals = await Promise.all(visibleItems.map((it) => resolveGarmentImage(it)));
 
   const w = new ListWidget();
-  const grad = new LinearGradient();
-  grad.colors = colors.grad;
-  grad.locations = [0, 1];
-  grad.startPoint = new Point(0, 0);
-  grad.endPoint = new Point(1, 1);
-  w.backgroundGradient = grad;
+  w.url = PWA_APP_URL;
+  w.backgroundImage = drawWeatherBackground(weather, sizeName, themeParam);
   w.setPadding(12, 13, 12, 13);
   w.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
 

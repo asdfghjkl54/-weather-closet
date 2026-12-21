@@ -72,9 +72,10 @@ select:focus-visible {
   align-items: start;
   overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
   grid-template-areas:
     "title scope"
+    "hero hero"
     "tools tools"
     "work work";
 }
@@ -151,6 +152,120 @@ select:focus-visible {
   margin: 0;
   font-size: 0.875rem;
   color: var(--ink-muted);
+}
+
+/* Live Animated Weather Hero Banner */
+.weather-hero {
+  grid-area: hero;
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  min-height: 106px;
+  color: #f8fafc;
+  background: #254a70;
+  border: 1px solid rgba(26, 29, 33, 0.14);
+  isolation: isolate;
+}
+
+.scene-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.weather-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.34) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.weather-hero-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding: 1rem 1.35rem;
+}
+
+.hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.hero-city-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hero-city {
+  font-size: 0.95rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.hero-pill {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(4px);
+}
+
+.hero-temp-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+}
+
+.hero-temp {
+  font-size: clamp(1.75rem, 1.4rem + 1vw, 2.25rem);
+  font-weight: 720;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-range {
+  font-size: 0.86rem;
+  color: rgba(248, 250, 252, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.28rem;
+  text-align: right;
+}
+
+.hero-air {
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 0.24rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-sub {
+  font-size: 0.79rem;
+  color: rgba(248, 250, 252, 0.86);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Scope Bar (Shared across all views) */
@@ -892,6 +1007,8 @@ select:focus-visible {
 }
 
 .ios-widget {
+  position: relative;
+  isolation: isolate;
   border-radius: 22px;
   padding: 15px 16px;
   color: #f8fafc;
@@ -900,6 +1017,30 @@ select:focus-visible {
   justify-content: space-between;
   overflow: hidden;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+}
+
+.widget-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.ios-widget::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.04) 0%, rgba(15, 23, 42, 0.22) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ios-widget.w-light::after {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.2) 100%);
 }
 
 .ios-widget.size-small {
@@ -1377,12 +1518,18 @@ select:focus-visible {
 @media (max-width: 810px) {
   .ts-switchboard {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(4, auto);
+    grid-template-rows: repeat(5, auto);
     grid-template-areas:
       "title"
       "scope"
+      "hero"
       "tools"
       "work";
+  }
+
+  .hero-right {
+    align-items: flex-start;
+    text-align: left;
   }
 
   .ts-switchboard > .scope {
