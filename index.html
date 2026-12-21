@@ -12,8 +12,8 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>몇도룩 — 날씨 연동 비주얼 코디 및 아이폰 위젯</title>
-  <link rel="stylesheet" href="css/font.css?v=25" />
-  <link rel="stylesheet" href="css/styles.css?v=25" />
+  <link rel="stylesheet" href="css/font.css?v=26" />
+  <link rel="stylesheet" href="css/styles.css?v=26" />
 </head>
 <body>
   <main class="ts-switchboard">
@@ -55,6 +55,7 @@
             <span id="scopeCity" class="hero-city">서울</span>
             <span id="heroWeatherBadge" class="hero-pill">--</span>
             <span id="heroAnomalyPill" class="hero-pill anomaly" hidden>이상 · 갑작스런 비 예보</span>
+            <span id="heroCyclonePill" class="hero-pill anomaly" hidden>🌀 열대성 저기압 경보</span>
           </div>
           <div class="hero-temp-row">
             <span id="scopeTemp" class="hero-temp">--°C</span>
@@ -81,6 +82,7 @@
         <label for="scenarioSelect">날씨 조건</label>
         <select id="scenarioSelect" class="field-select">
           <option value="live">실시간 날씨</option>
+          <option value="typhoon">시뮬레이션: 태풍 · 열대성 저기압 (982hPa)</option>
           <option value="sunset">시뮬레이션: 일몰 · 노을빛</option>
           <option value="clearNight">시뮬레이션: 맑은 밤 · 별빛</option>
           <option value="fog">시뮬레이션: 안개 · 실안개</option>
@@ -210,6 +212,17 @@
             <!-- Sudden Rain Forecast Anomaly Alert ("이상") -->
             <div id="rainAnomalyBanner" class="anomaly-banner" hidden></div>
 
+            <!-- Tropical Cyclone 5-Day Watch (Typhoon / Hurricane / Cyclone / Willy-Willy) -->
+            <div id="cycloneAlertCard" class="cyclone-card state-ok" aria-live="polite">
+              <div class="cyclone-head">
+                <span class="cyclone-title">🌀 열대성 저기압 사전 감시 (태풍 · 허리케인 · 사이클론 · 윌리윌리)</span>
+                <span id="cycloneBadge" class="cyclone-badge">확인 중</span>
+              </div>
+              <div id="cycloneHeadline" class="cyclone-headline">5일 기압·돌풍·폭우 데이터를 확인하는 중입니다.</div>
+              <div id="cycloneMetric" class="cyclone-metric">기압 -- hPa</div>
+              <div id="cycloneAdvice" class="cyclone-advice"></div>
+            </div>
+
             <div class="evidence-grid">
               <div id="umbrellaBox" class="evidence-box">
                 <div class="evidence-label">우산</div>
@@ -221,6 +234,24 @@
                 <div class="evidence-decision">확인 중</div>
                 <div class="evidence-metric">PM10 -- · PM2.5 --</div>
               </div>
+            </div>
+
+            <!-- Dedicated UV Index Card (0 ~ 11+ WHO / KMA 5-Tier Scale) -->
+            <div id="uvIndexCard" class="uv-card state-ok" aria-live="polite">
+              <div class="uv-top">
+                <div class="uv-title-group">
+                  <span class="uv-label">☀️ 자외선 지수 (UV Index)</span>
+                  <span id="uvGradeBadge" class="uv-badge">--</span>
+                </div>
+                <div id="uvMetricText" class="uv-metric">현재 -- · 오늘 최고 --</div>
+              </div>
+              <div class="uv-meter-track" aria-hidden="true">
+                <div id="uvMeterDot" class="uv-meter-dot" style="left:15%;"></div>
+              </div>
+              <div class="uv-meter-ticks" aria-hidden="true">
+                <span>0 낮음</span><span>3 보통</span><span>6 높음</span><span>8 매우높음</span><span>11+ 위험</span>
+              </div>
+              <div id="uvAdviceText" class="uv-advice">자외선 수치를 확인하는 중입니다.</div>
             </div>
 
             <!-- Expanded Outdoor Essentials (UV, Wind, Cold/Heat, Dryness) -->
@@ -890,12 +921,12 @@
 
   <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
 
-  <script src="js/outfit-engine.js?v=25"></script>
-  <script src="js/astronomy.js?v=25"></script>
-  <script src="js/weather-providers.js?v=25"></script>
-  <script src="js/weather-scene.js?v=25"></script>
-  <script src="js/garment-illustrations.js?v=25"></script>
-  <script src="js/cloud-sync.js?v=25"></script>
-  <script src="js/app.js?v=25"></script>
+  <script src="js/outfit-engine.js?v=26"></script>
+  <script src="js/astronomy.js?v=26"></script>
+  <script src="js/weather-providers.js?v=26"></script>
+  <script src="js/weather-scene.js?v=26"></script>
+  <script src="js/garment-illustrations.js?v=26"></script>
+  <script src="js/cloud-sync.js?v=26"></script>
+  <script src="js/app.js?v=26"></script>
 </body>
 </html>

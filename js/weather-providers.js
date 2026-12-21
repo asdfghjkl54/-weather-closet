@@ -353,9 +353,9 @@
   async function fetchOpenMeteo(lat, lon) {
     const weatherUrl =
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,uv_index` +
-      `&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code` +
-      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,uv_index_max` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,uv_index` +
+      `&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,uv_index,pressure_msl,wind_gusts_10m` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max` +
       `&timezone=Asia%2FSeoul&forecast_days=5`;
 
     const airUrl =
@@ -372,13 +372,29 @@
     const hourly = wData.hourly || {};
     const air = (aData && aData.current) || {};
 
+    // Compute per-day minimum sea-level pressure from hourly series (essential for 5-day cyclone/typhoon watch)
+    const minPressureByDate = {};
+    (hourly.time || []).forEach((tStr, i) => {
+      const dKey = String(tStr).slice(0, 10);
+      const pVal = hourly.pressure_msl?.[i];
+      if (typeof pVal === 'number' && Number.isFinite(pVal)) {
+        if (minPressureByDate[dKey] === undefined || pVal < minPressureByDate[dKey]) {
+          minPressureByDate[dKey] = Math.round(pVal);
+        }
+      }
+    });
+
     const dailyForecast = (daily.time || []).map((dateStr, i) => ({
       date: dateStr,
       weatherCode: daily.weather_code?.[i] ?? 0,
       minTemp: Math.round((daily.temperature_2m_min?.[i] ?? 10) * 10) / 10,
       maxTemp: Math.round((daily.temperature_2m_max?.[i] ?? 18) * 10) / 10,
       precipProb: daily.precipitation_probability_max?.[i] ?? 0,
-      precipMm: Math.round((daily.precipitation_sum?.[i] ?? 0) * 10) / 10
+      precipMm: Math.round((daily.precipitation_sum?.[i] ?? 0) * 10) / 10,
+      uvIndexMax: Math.round((daily.uv_index_max?.[i] ?? 2) * 10) / 10,
+      windMax: Math.round((daily.wind_speed_10m_max?.[i] ?? 10) * 10) / 10,
+      gustMax: Math.round((daily.wind_gusts_10m_max?.[i] ?? 18) * 10) / 10,
+      minPressure: minPressureByDate[dateStr] ?? Math.round(cur.pressure_msl ?? 1013)
     }));
 
     const todayPrefix = daily.time?.[0] || fmtYmdDashed(getKstNow());
@@ -392,7 +408,9 @@
         feelsLike: Math.round((hourly.apparent_temperature?.[i] ?? hourly.temperature_2m?.[i] ?? 15) * 10) / 10,
         precipProb: Math.round(hourly.precipitation_probability?.[i] ?? 0),
         precipMm: Math.round((hourly.precipitation?.[i] ?? 0) * 10) / 10,
-        weatherCode: hourly.weather_code?.[i] ?? 0
+        weatherCode: hourly.weather_code?.[i] ?? 0,
+        uvIndex: Math.round((hourly.uv_index?.[i] ?? 0) * 10) / 10,
+        pressureMsl: typeof hourly.pressure_msl?.[i] === 'number' ? Math.round(hourly.pressure_msl[i]) : null
       });
     });
 
@@ -410,6 +428,8 @@
       humidity: Math.round(cur.relative_humidity_2m ?? 50),
       windSpeed: Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
       windDir: cur.wind_direction_10m ?? null,
+      windGusts: Math.round((cur.wind_gusts_10m ?? daily.wind_gusts_10m_max?.[0] ?? (cur.wind_speed_10m ?? 5) * 1.4) * 10) / 10,
+      pressureMsl: Math.round(cur.pressure_msl ?? 1013),
       uvIndex: Math.round((cur.uv_index ?? daily.uv_index_max?.[0] ?? 2) * 10) / 10,
       uvIndexMax: Math.round((daily.uv_index_max?.[0] ?? cur.uv_index ?? 3) * 10) / 10,
       sunrise: daily.sunrise?.[0] || null,
@@ -692,6 +712,8 @@
       humidity: primary.humidity ?? 50,
       windSpeed: primary.windSpeed ?? 5,
       windDir: primary.windDir ?? (openMeteo.status === 'ok' ? openMeteo.windDir : null),
+      windGusts: openMeteo.status === 'ok' ? (openMeteo.windGusts ?? Math.round((primary.windSpeed ?? 5) * 1.4)) : Math.round((primary.windSpeed ?? 5) * 1.4),
+      pressureMsl: openMeteo.status === 'ok' ? (openMeteo.pressureMsl ?? 1013) : 1013,
       uvIndex: openMeteo.status === 'ok' ? (openMeteo.uvIndex ?? 2) : 2,
       uvIndexMax: openMeteo.status === 'ok' ? (openMeteo.uvIndexMax ?? 3) : 3,
       pm10: air.pm10,
@@ -1356,12 +1378,192 @@
     };
   }
 
+  // -------------------- UV Index & Tropical Cyclone (Typhoon / Hurricane / Cyclone / Willy-Willy) --------------------
+
+  function evaluateUvIndex(weather) {
+    const current = Math.max(0, Math.round((Number(weather?.uvIndex ?? 0)) * 10) / 10);
+    const max = Math.max(current, Math.round((Number(weather?.uvIndexMax ?? current)) * 10) / 10);
+    let peakHour = 13;
+    let peakHourVal = -1;
+    if (Array.isArray(weather?.todayHours)) {
+      weather.todayHours.forEach((h) => {
+        if (typeof h.uvIndex === 'number' && h.uvIndex > peakHourVal) {
+          peakHourVal = h.uvIndex;
+          peakHour = h.hour;
+        }
+      });
+    }
+    const ref = max >= current ? max : current;
+    let grade = 1, label = '낮음', level = 'ok', color = '#16a34a', advice = '자외선 위험이 낮습니다. 별도 차단 없이 평소대로 외출하셔도 됩니다.';
+    if (ref >= 11) {
+      grade = 5; label = '위험'; level = 'bad'; color = '#7e22ce';
+      advice = '수십 분 내 피부 화상 위험! 한낮 직사광선을 피하고 SPF50+ 선크림·선글라스·양산으로 완전 차단하세요.';
+    } else if (ref >= 8) {
+      grade = 4; label = '매우 높음'; level = 'bad'; color = '#dc2626';
+      advice = '오전 10시~오후 3시 그늘 위주로 이동하고 SPF50+ 선크림·선글라스·모자를 꼭 챙기세요.';
+    } else if (ref >= 6) {
+      grade = 3; label = '높음'; level = 'warn'; color = '#ea580c';
+      advice = '자외선이 강합니다. SPF30+ 선크림을 바르고 선글라스나 모자·양산 착용을 권장합니다.';
+    } else if (ref >= 3) {
+      grade = 2; label = '보통'; level = 'ok'; color = '#ca8a04';
+      advice = '2~3시간 이상 야외 활동 시 선크림을 바르고 모자나 선글라스를 챙기면 좋습니다.';
+    }
+    const pct = Math.min(100, Math.max(3, Math.round((ref / 11.5) * 100)));
+    return { current, max, ref, peakHour, grade, label, level, color, advice, pct };
+  }
+
+  function getCycloneRegionInfo(lat, lon) {
+    const la = typeof lat === 'number' ? lat : 37.5665;
+    const lo = typeof lon === 'number' ? lon : 126.9780;
+    if (la >= 0 && lo >= 100 && lo <= 180) {
+      return {
+        basin: '북서태평양',
+        term: '태풍',
+        fullTerm: '태풍 (Typhoon)',
+        agencyName: '기상청 태풍정보',
+        agencyUrl: 'https://www.weather.go.kr/w/typhoon/ko/weather/typhoon_02.jsp'
+      };
+    }
+    if (la >= 0 && (lo < 0 || lo > 180)) {
+      return {
+        basin: '대서양 · 동태평양',
+        term: '허리케인',
+        fullTerm: '허리케인 (Hurricane)',
+        agencyName: '미국 NHC 허리케인센터',
+        agencyUrl: 'https://www.nhc.noaa.gov/'
+      };
+    }
+    if (la < 0 && lo >= 105 && lo <= 165) {
+      return {
+        basin: '호주 · 남서태평양',
+        term: '사이클론 · 윌리윌리',
+        fullTerm: '사이클론 / 윌리윌리 (Cyclone · Willy-Willy)',
+        agencyName: '호주 기상청 BOM',
+        agencyUrl: 'http://www.bom.gov.au/cyclone/'
+      };
+    }
+    return {
+      basin: '인도양 · 남반구',
+      term: '사이클론',
+      fullTerm: '사이클론 (Cyclone)',
+      agencyName: 'JTWC 열대저기압센터',
+      agencyUrl: 'https://www.metoc.navy.mil/jtwc/jtwc.html'
+    };
+  }
+
+  function evaluateTropicalCyclone(weather) {
+    const region = getCycloneRegionInfo(weather?.lat, weather?.lon);
+    const curPressure = Math.round(Number(weather?.pressureMsl ?? 1013));
+    const curWind = Math.round(Number(weather?.windSpeed ?? 5));
+    const curGust = Math.round(Number(weather?.windGusts ?? Math.round(curWind * 1.4)));
+    const curPrecip = Math.round(Number(weather?.precipMm ?? 0) * 10) / 10;
+
+    const candidates = [
+      {
+        dayIndex: 0,
+        dayLabel: '오늘',
+        minPressure: curPressure,
+        windMax: curWind,
+        gustMax: curGust,
+        precipMm: curPrecip
+      }
+    ];
+
+    if (Array.isArray(weather?.dailyForecast)) {
+      weather.dailyForecast.forEach((d, idx) => {
+        candidates.push({
+          dayIndex: idx,
+          dayLabel: d.dayLabel || (idx === 0 ? '오늘' : idx === 1 ? '내일' : formatShortKorDate(d.date)),
+          minPressure: Math.round(Number(d.minPressure ?? curPressure)),
+          windMax: Math.round(Number(d.windMax ?? curWind)),
+          gustMax: Math.round(Number(d.gustMax ?? curGust)),
+          precipMm: Math.round(Number(d.precipMm ?? 0) * 10) / 10
+        });
+      });
+    }
+
+    let worst = null;
+    for (const c of candidates) {
+      const isDanger =
+        c.minPressure <= 992 ||
+        c.windMax >= 62 || // >= 17.2 m/s (WMO Tropical Storm / Typhoon threshold)
+        (c.gustMax >= 85 && c.precipMm >= 40);
+      const isWatch =
+        !isDanger &&
+        ((c.minPressure <= 1000 && (c.windMax >= 43 || c.gustMax >= 62)) ||
+          (c.windMax >= 50 && c.precipMm >= 30) ||
+          (c.gustMax >= 72 && c.precipMm >= 25));
+
+      const rank = isDanger ? 2 : isWatch ? 1 : 0;
+      if (rank > 0) {
+        if (!worst || rank > worst.rank || (rank === worst.rank && c.minPressure < worst.minPressure)) {
+          worst = { ...c, rank };
+        }
+      }
+    }
+
+    const peakWind = Math.max(...candidates.map((c) => c.windMax));
+    const peakGust = Math.max(...candidates.map((c) => c.gustMax));
+    const lowestPressure = Math.min(...candidates.map((c) => c.minPressure));
+
+    if (worst && worst.rank === 2) {
+      const windMs = (worst.windMax / 3.6).toFixed(1);
+      return {
+        level: 'bad',
+        status: 'danger',
+        region,
+        badge: `${region.term} 경보 · 직접 영향권`,
+        title: `${worst.dayLabel} ${region.fullTerm} 접근·강풍 폭우 경보`,
+        metric: `최저기압 ${worst.minPressure} hPa · 최대풍속 ${worst.windMax}km/h (${windMs}m/s) · 돌풍 ${worst.gustMax}km/h · 강수 ${worst.precipMm}mm`,
+        advice: `열대성 저기압 직접 영향권 수준입니다. 우산 파손 위험이 매우 크므로 방수 레인코트·방수화를 착용하고 가급적 외출을 자제하세요.`,
+        targetDay: worst.dayLabel,
+        pressureMsl: worst.minPressure,
+        peakWind: worst.windMax,
+        peakGust: worst.gustMax
+      };
+    }
+
+    if (worst && worst.rank === 1) {
+      const windMs = (worst.windMax / 3.6).toFixed(1);
+      return {
+        level: 'warn',
+        status: 'watch',
+        region,
+        badge: `${region.term} 예비 주의 · 간접 영향`,
+        title: `${worst.dayLabel} 강한 저기압·${region.term} 간접 영향 예보`,
+        metric: `예상 최저기압 ${worst.minPressure} hPa · 풍속 ${worst.windMax}km/h (${windMs}m/s) · 돌풍 ${worst.gustMax}km/h · 강수 ${worst.precipMm}mm`,
+        advice: `강한 비바람이 예보되어 있습니다. 바람에 강한 방수 아우터와 튼튼한 우산을 준비하고 공식 특보를 확인하세요.`,
+        targetDay: worst.dayLabel,
+        pressureMsl: worst.minPressure,
+        peakWind: worst.windMax,
+        peakGust: worst.gustMax
+      };
+    }
+
+    return {
+      level: 'ok',
+      status: 'calm',
+      region,
+      badge: `${region.term} 영향 없음`,
+      title: `향후 5일 열대성 저기압(${region.term}) 직접 영향 없음`,
+      metric: `현재 기압 ${curPressure} hPa · 5일 최저 ${lowestPressure} hPa · 최대돌풍 ${peakGust}km/h`,
+      advice: `${region.basin} 기준(태풍·허리케인·사이클론·윌리윌리) 기압·돌풍·폭우 5일 사전 감시 중이며 현재 특이 징후가 없습니다.`,
+      targetDay: null,
+      pressureMsl: curPressure,
+      peakWind,
+      peakGust
+    };
+  }
+
   global.WeatherProviders = {
     loadApiConfig,
     saveApiConfig,
     loadForecastHistory,
     mergeExternalForecastHistory,
     evaluateRainAnomalies,
+    evaluateUvIndex,
+    getCycloneRegionInfo,
+    evaluateTropicalCyclone,
     buildCommuteTimeline,
     fetchDestinationDailyForecast,
     planTravelPacking,

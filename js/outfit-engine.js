@@ -20,6 +20,38 @@
   };
 
   const SCENARIOS = {
+    typhoon: {
+      id: 'typhoon',
+      label: '태풍 · 열대성 저기압',
+      city: '서울 (시뮬레이션)',
+      lat: 37.5665,
+      lon: 126.9780,
+      temp: 22,
+      feelsLike: 19,
+      minTemp: 19,
+      maxTemp: 24,
+      weatherCode: 95,
+      precipProb: 98,
+      precipMm: 94.5,
+      pm10: 12,
+      pm25: 6,
+      usAqi: 24,
+      dust: 0,
+      humidity: 96,
+      windSpeed: 78,
+      windGusts: 112,
+      windDir: 165,
+      pressureMsl: 982,
+      uvIndex: 1.2,
+      uvIndexMax: 2.4,
+      dailyForecast: [
+        { date: '오늘', dayLabel: '오늘', weatherCode: 95, minTemp: 19, maxTemp: 24, precipProb: 98, precipMm: 94.5, minPressure: 982, windMax: 78, gustMax: 112, uvIndexMax: 2.4 },
+        { date: '내일', dayLabel: '내일', weatherCode: 63, minTemp: 18, maxTemp: 25, precipProb: 75, precipMm: 38.0, minPressure: 996, windMax: 46, gustMax: 68, uvIndexMax: 4.5 },
+        { date: '+2일', dayLabel: '+2일', weatherCode: 2, minTemp: 17, maxTemp: 27, precipProb: 20, precipMm: 0, minPressure: 1009, windMax: 18, gustMax: 28, uvIndexMax: 7.2 },
+        { date: '+3일', dayLabel: '+3일', weatherCode: 0, minTemp: 18, maxTemp: 28, precipProb: 10, precipMm: 0, minPressure: 1014, windMax: 12, gustMax: 19, uvIndexMax: 8.6 },
+        { date: '+4일', dayLabel: '+4일', weatherCode: 1, minTemp: 19, maxTemp: 28, precipProb: 15, precipMm: 0, minPressure: 1015, windMax: 11, gustMax: 18, uvIndexMax: 8.1 }
+      ]
+    },
     sunset: {
       id: 'sunset',
       label: '일몰 · 노을빛',

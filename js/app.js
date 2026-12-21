@@ -687,11 +687,22 @@
         $('heroAnomalyPill').hidden = true;
       }
     }
+    if ($('heroCyclonePill')) {
+      const cyc = Providers && Providers.evaluateTropicalCyclone ? Providers.evaluateTropicalCyclone({ ...currentWeather, lat, lon }) : null;
+      if (cyc && (cyc.status === 'danger' || cyc.status === 'watch')) {
+        $('heroCyclonePill').hidden = false;
+        $('heroCyclonePill').textContent = `🌀 ${cyc.badge}`;
+      } else {
+        $('heroCyclonePill').hidden = true;
+      }
+    }
+    const uvEval = Providers && Providers.evaluateUvIndex ? Providers.evaluateUvIndex(currentWeather) : null;
     if (airEval) {
       $('scopeAir').textContent = `US AQI ${airEval.usAqi.value} (${airEval.usAqi.short}) · 환경부 ${airEval.korea.label} · 황사 ${airEval.dust}`;
       const condStr = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h`;
       $('weatherConditionText').textContent = condStr;
-      if ($('heroWindMeta')) $('heroWindMeta').textContent = `습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h · 강수확률 ${Math.round(currentWeather.precipProb || 0)}%`;
+      const uvHeroPart = uvEval ? ` · UV ${uvEval.current} (${uvEval.label})` : '';
+      if ($('heroWindMeta')) $('heroWindMeta').textContent = `습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h · 강수 ${Math.round(currentWeather.precipProb || 0)}%${uvHeroPart}`;
     } else {
       $('scopeAir').textContent = `미세먼지 ${rec.mask.gradeText} (PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)})`;
       $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
@@ -937,6 +948,7 @@
     renderWeatherComparison();
     renderRainAnomalyAndForecast();
     renderAstronomyCard();
+    renderCycloneAndUvCards();
     renderEssentialsStrip();
     renderWearFeedbackBar();
 
@@ -1002,6 +1014,50 @@
         `;
       })
       .join('');
+  }
+
+  function renderCycloneAndUvCards() {
+    const activeCityObj = findCityById($('citySelect')?.value || 'seoul');
+    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (activeCityObj?.lat || 37.5665);
+    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (activeCityObj?.lon || 126.9780);
+
+    // 1. Tropical Cyclone 5-Day Watch Card
+    const cycCard = $('cycloneAlertCard');
+    if (cycCard && Providers && Providers.evaluateTropicalCyclone) {
+      const cyc = Providers.evaluateTropicalCyclone({ ...currentWeather, lat, lon });
+      cycCard.className = `cyclone-card state-${cyc.level}`;
+      if ($('cycloneBadge')) $('cycloneBadge').textContent = cyc.badge;
+      if ($('cycloneHeadline')) $('cycloneHeadline').textContent = cyc.title;
+      if ($('cycloneMetric')) $('cycloneMetric').textContent = cyc.metric;
+      if ($('cycloneAdvice')) {
+        const linkHtml =
+          cyc.status !== 'calm' && cyc.region?.agencyUrl
+            ? `<a class="cyclone-agency-link" href="${escapeHtml(cyc.region.agencyUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(cyc.region.agencyName)} 특보 보기 ↗</a>`
+            : '';
+        $('cycloneAdvice').innerHTML = `${escapeHtml(cyc.advice)}${linkHtml}`;
+      }
+    }
+
+    // 2. Dedicated UV Index Card
+    const uvCard = $('uvIndexCard');
+    if (uvCard && Providers && Providers.evaluateUvIndex) {
+      const uv = Providers.evaluateUvIndex(currentWeather);
+      uvCard.className = `uv-card state-${uv.level}`;
+      const badge = $('uvGradeBadge');
+      if (badge) {
+        badge.textContent = `${uv.ref} · ${uv.label}`;
+        badge.style.background = uv.color;
+      }
+      if ($('uvMetricText')) {
+        $('uvMetricText').textContent = `현재 UV ${uv.current} · 오늘 최고 UV ${uv.max} (${String(uv.peakHour).padStart(2, '0')}시경)`;
+      }
+      if ($('uvMeterDot')) {
+        $('uvMeterDot').style.left = `${uv.pct}%`;
+      }
+      if ($('uvAdviceText')) {
+        $('uvAdviceText').textContent = uv.advice;
+      }
+    }
   }
 
   function renderEssentialsStrip() {

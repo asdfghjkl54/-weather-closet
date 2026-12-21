@@ -48,6 +48,12 @@
     const pm10 = Number(weather.pm10 ?? 0);
     const aqi = Number(weather.usAqi ?? 0);
 
+    // 0. Tropical Cyclone (Typhoon / Hurricane / Cyclone / Willy-Willy)
+    const pressure = Number(weather.pressureMsl ?? 1013);
+    const wind = Number(weather.windSpeed ?? 5);
+    const gusts = Number(weather.windGusts ?? 0);
+    if (pressure <= 992 || wind >= 62 || (gusts >= 85 && code >= 51)) return 'typhoon';
+
     // 1. Thunder / Heavy Rain / Rain / Drizzle
     if (code >= 95) return 'thunder';
     if (code === 66 || code === 67) return 'sleet';
@@ -73,6 +79,7 @@
   function getSkyGradientStops(sceneType, themeMode, skyPhase) {
     if (themeMode === 'light') {
       const lightMap = {
+        typhoon: ['#b8c7d9', '#7f93ab'],
         thunder: ['#cbd5e1', '#94a3b8'],
         'heavy-rain': ['#cbd7e4', '#a3b6c9'],
         rain: ['#dce5ee', '#b9c9d8'],
@@ -94,6 +101,7 @@
     }
     if (themeMode === 'dark') {
       const darkMap = {
+        typhoon: ['#090f19', '#19263b'],
         thunder: ['#0c111b', '#1a2335'],
         'heavy-rain': ['#0f1723', '#1c2a3c'],
         rain: ['#111924', '#1f2c3c'],
@@ -116,6 +124,7 @@
     // Auto Apple Weather-inspired atmospheric skies (also darkens overcast/rain/snow at night)
     const isNight = skyPhase === 'night';
     const autoMap = {
+      typhoon: ['#0c1524', '#1d314a', '#2c4157'],
       thunder: ['#0f1624', '#1f2b40'],
       'heavy-rain': isNight ? ['#0f1927', '#1d2d40'] : ['#1b2a3c', '#2e4157'],
       rain: isNight ? ['#131d2b', '#233346'] : ['#233244', '#374a5f'],
@@ -156,15 +165,16 @@
       }
     }
 
-    // 2. Rain / Heavy Rain / Drizzle / Thunder / Sleet raindrops
-    if (['drizzle', 'rain', 'heavy-rain', 'thunder', 'sleet'].includes(sceneType)) {
+    // 2. Rain / Heavy Rain / Drizzle / Thunder / Typhoon / Sleet raindrops
+    if (['drizzle', 'rain', 'heavy-rain', 'thunder', 'typhoon', 'sleet'].includes(sceneType)) {
       const baseCount =
-        sceneType === 'thunder' || sceneType === 'heavy-rain' ? 84
-          : sceneType === 'drizzle' ? 44
-            : sceneType === 'sleet' ? 36
-              : 58;
+        sceneType === 'typhoon' ? 105
+          : sceneType === 'thunder' || sceneType === 'heavy-rain' ? 84
+            : sceneType === 'drizzle' ? 44
+              : sceneType === 'sleet' ? 36
+                : 58;
       const count = Math.round(baseCount * scale);
-      const speedMul = sceneType === 'drizzle' ? 0.55 : sceneType === 'heavy-rain' || sceneType === 'thunder' ? 1.25 : 1;
+      const speedMul = sceneType === 'typhoon' ? 1.55 : sceneType === 'drizzle' ? 0.55 : sceneType === 'heavy-rain' || sceneType === 'thunder' ? 1.25 : 1;
       for (let i = 0; i < count; i++) {
         const depth = 0.45 + Math.random() * 0.75;
         list.push({
@@ -459,7 +469,7 @@
     ctx.fillRect(0, 0, w, h);
 
     const isLight = themeMode === 'light';
-    const isHeavyCloud = ['thunder', 'heavy-rain', 'rain', 'drizzle', 'snow', 'blizzard', 'sleet', 'fog'].includes(sceneType);
+    const isHeavyCloud = ['typhoon', 'thunder', 'heavy-rain', 'rain', 'drizzle', 'snow', 'blizzard', 'sleet', 'fog'].includes(sceneType);
 
     // 2. Subtle celestial arc (like Apple Weather sun/moon sky path) on wide hero banner
     if (astro && w >= 420 && !isHeavyCloud) {
@@ -651,8 +661,8 @@
       }
     }
 
-    // 5. Thunder lightning flash & bolt
-    if (sceneType === 'thunder') {
+    // 5. Thunder / Typhoon lightning flash & bolt
+    if (sceneType === 'thunder' || sceneType === 'typhoon') {
       if (!REDUCED_MOTION) {
         if (now >= state.nextLightningAt) {
           state.lightningAlpha = 1;

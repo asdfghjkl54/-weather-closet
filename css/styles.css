@@ -2732,6 +2732,191 @@ select:focus-visible {
   color: var(--signal-warn);
 }
 
+/* Tropical Cyclone Watch Card (Typhoon / Hurricane / Cyclone / Willy-Willy) */
+.cyclone-card {
+  padding: 0.72rem 0.85rem;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  margin-bottom: 0.75rem;
+}
+
+.cyclone-card.state-ok {
+  border-color: #cde3d4;
+  background: #f6fbf8;
+}
+
+.cyclone-card.state-warn {
+  border-color: #efc79b;
+  background: var(--signal-warn-bg);
+}
+
+.cyclone-card.state-bad {
+  border-color: #f0b3b3;
+  background: var(--signal-bad-bg);
+}
+
+.cyclone-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.25rem;
+}
+
+.cyclone-title {
+  font-size: 0.77rem;
+  font-weight: 650;
+  color: var(--ink-muted);
+}
+
+.cyclone-badge {
+  font-size: 0.71rem;
+  font-weight: 700;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.cyclone-card.state-bad .cyclone-badge {
+  background: var(--signal-bad);
+  border-color: var(--signal-bad);
+  color: #ffffff;
+}
+
+.cyclone-card.state-warn .cyclone-badge {
+  background: var(--signal-warn);
+  border-color: var(--signal-warn);
+  color: #ffffff;
+}
+
+.cyclone-headline {
+  font-size: 0.88rem;
+  font-weight: 680;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.cyclone-metric {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-top: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cyclone-advice {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  margin-top: 0.28rem;
+  line-height: 1.45;
+}
+
+.cyclone-agency-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.35rem;
+  color: var(--indigo);
+  font-weight: 620;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Dedicated UV Index Card & 5-Tier Spectrum Bar */
+.uv-card {
+  padding: 0.78rem 0.88rem;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  margin-bottom: 0.9rem;
+}
+
+.uv-card.state-warn {
+  border-color: #f0cba4;
+  background: #fffaf5;
+}
+
+.uv-card.state-bad {
+  border-color: #f0b6b6;
+  background: #fff7f7;
+}
+
+.uv-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.48rem;
+}
+
+.uv-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.uv-label {
+  font-size: 0.82rem;
+  font-weight: 660;
+  color: var(--ink);
+}
+
+.uv-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  color: #ffffff;
+  background: #16a34a;
+}
+
+.uv-metric {
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.uv-meter-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 28%, #f97316 55%, #dc2626 78%, #7e22ce 100%);
+  margin-bottom: 0.28rem;
+}
+
+.uv-meter-dot {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--ink);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transform: translate(-50%, -50%);
+  transition: left 0.25s ease;
+}
+
+.uv-meter-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+  margin-bottom: 0.38rem;
+}
+
+.uv-advice {
+  font-size: 0.77rem;
+  color: var(--ink-muted);
+  line-height: 1.42;
+}
+
 /* Expanded Outdoor Essentials Strip */
 .essentials-grid {
   display: grid;

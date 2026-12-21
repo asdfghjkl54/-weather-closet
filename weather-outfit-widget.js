@@ -263,9 +263,9 @@ async function fetchWeather(wardrobe, cloudCfg, forceFixed) {
   const loc = await resolveLocation(wardrobe, forceFixed);
   const weatherUrl =
     `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
-    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum` +
-    `&timezone=Asia%2FSeoul&forecast_days=1`;
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,uv_index` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max` +
+    `&timezone=Asia%2FSeoul&forecast_days=3`;
 
   const airUrl =
     `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${loc.lat}&longitude=${loc.lon}` +
@@ -325,6 +325,14 @@ async function fetchWeather(wardrobe, cloudCfg, forceFixed) {
       precipMm: kmaData ? kmaData.precipMm : (daily.precipitation_sum?.[0] ?? cur.precipitation ?? 0),
       windSpeed: kmaData ? kmaData.windSpeed : Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
       windDir: kmaData && kmaData.windDir !== null ? kmaData.windDir : (cur.wind_direction_10m ?? null),
+      windGusts: Math.round((cur.wind_gusts_10m ?? daily.wind_gusts_10m_max?.[0] ?? 10) * 10) / 10,
+      pressureMsl: Math.round(cur.pressure_msl ?? 1013),
+      uvIndexMax: Math.round((daily.uv_index_max?.[0] ?? cur.uv_index ?? 2) * 10) / 10,
+      cycloneAlert:
+        (cur.pressure_msl && cur.pressure_msl <= 992) ||
+        (cur.wind_speed_10m && cur.wind_speed_10m >= 62) ||
+        ((daily.wind_speed_10m_max || []).some((w) => w >= 62)) ||
+        ((daily.wind_gusts_10m_max || []).some((g) => g >= 85)),
       pm10: Math.round((air.pm10 ?? 25) * 10) / 10,
       pm25: Math.round((air.pm2_5 ?? 12) * 10) / 10,
       usAqi: Math.round(air.us_aqi ?? 42),
@@ -1412,9 +1420,16 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
     const right = header.addStack();
     right.layoutVertically();
     right.spacing = 3;
-    const umbText = rainAnom ? `⚠️ 이상·비 ${rainAnom.nowProb}%` : `${rec.umbrella.icon} ${rec.umbrella.short}`;
+    const umbText = weather.cycloneAlert
+      ? `🌀 열대성 저기압 경보`
+      : rainAnom
+        ? `⚠️ 이상·비 ${rainAnom.nowProb}%`
+        : `${rec.umbrella.icon} ${rec.umbrella.short}`;
     addPill(right, umbText, colors, 9.5);
-    addPill(right, `${rec.mask.icon} ${rec.mask.short}`, colors, 9.5);
+    const secondPill = !rec.mask.needed && (weather.uvIndexMax || 0) >= 6
+      ? `☀️ UV ${weather.uvIndexMax} 자외선 주의`
+      : `${rec.mask.icon} ${rec.mask.short}`;
+    addPill(right, secondPill, colors, 9.5);
 
     w.addSpacer(7);
     const row = w.addStack();
