@@ -8,6 +8,7 @@
   'use strict';
 
   const CONFIG_KEY = 'weather_closet_supabase_cfg_v1';
+  const ADMIN_TOKEN_KEY = 'weather_closet_admin_token_v1';
   const PHOTO_BUCKET = 'wardrobe-photos';
 
   // Built-in public Supabase endpoint (Publishable/Anon key is client-safe;
@@ -45,8 +46,78 @@
     return { config: created, autoCreated: true };
   }
 
+  // Clean base URL is now strictly Friend/Consumer mode by default!
+  // Admin access is unlocked ONLY via server-side Supabase Edge Function verification.
   function buildFriendShareLink() {
-    return `${location.origin}${location.pathname}?share=1`;
+    return `${location.origin}${location.pathname}`;
+  }
+
+  function loadAdminToken() {
+    try {
+      return localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function saveAdminToken(token) {
+    try {
+      if (token) localStorage.setItem(ADMIN_TOKEN_KEY, String(token));
+    } catch (_) {}
+  }
+
+  function clearAdminToken() {
+    try {
+      localStorage.removeItem(ADMIN_TOKEN_KEY);
+    } catch (_) {}
+  }
+
+  async function callAdminAuth(payload) {
+    const base = getPublicSupabaseBase();
+    if (!base) {
+      return { ok: false, error: 'Supabase 서버 주소가 설정되지 않았습니다.' };
+    }
+    try {
+      const res = await fetch(`${base.url}/functions/v1/admin-auth`, {
+        method: 'POST',
+        headers: {
+          apikey: base.anonKey,
+          Authorization: `Bearer ${base.anonKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          configured: data.configured,
+          error: data.error || (res.status === 404 ? 'Supabase에 admin-auth 함수가 아직 배포되지 않았습니다.' : `인증 실패 (${res.status})`)
+        };
+      }
+      return data;
+    } catch (err) {
+      return { ok: false, networkError: true, error: '인증 서버 연결에 실패했습니다. 네트워크를 확인해 주세요.' };
+    }
+  }
+
+  async function loginAdmin(passcode) {
+    const res = await callAdminAuth({ action: 'login', passcode: String(passcode || '').trim() });
+    if (res && res.ok && res.token) {
+      saveAdminToken(res.token);
+    }
+    return res;
+  }
+
+  async function verifyAdminToken(tokenOverride = null) {
+    const token = tokenOverride !== null ? tokenOverride : loadAdminToken();
+    if (!token) return { ok: false, valid: false };
+    const res = await callAdminAuth({ action: 'verify', token });
+    if (res && !res.ok && !res.networkError && (res.status === 401 || res.valid === false)) {
+      clearAdminToken();
+    }
+    return res;
   }
 
   function loadConfig() {
@@ -299,6 +370,11 @@
     getPublicSupabaseBase,
     ensureAutoConnected,
     buildFriendShareLink,
+    loadAdminToken,
+    saveAdminToken,
+    clearAdminToken,
+    loginAdmin,
+    verifyAdminToken,
     loadConfig,
     saveConfig,
     clearConfig,

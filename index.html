@@ -15,8 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Geist:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="css/font.css?v=29" />
-  <link rel="stylesheet" href="css/styles.css?v=29" />
+  <link rel="stylesheet" href="css/font.css?v=30" />
+  <link rel="stylesheet" href="css/styles.css?v=30" />
 </head>
 <body data-theme="light" data-atmosphere="sunny">
   <!-- Full-Bleed Live Atmospheric Canvas & Horizon Glow -->
@@ -27,8 +27,8 @@
     <!-- Gradient Weather × Dimension Atmospheric Top Bar -->
     <header class="atmo-topbar">
       <div class="topbar-brand">
-        <h1 class="ts-title">몇도룩</h1>
-        <button id="headerSyncPill" type="button" class="sync-pill" title="클라우드 동기화 설정 열기">로컬 저장</button>
+        <h1 id="brandTitleTap" class="ts-title">몇도룩</h1>
+        <button id="headerSyncPill" type="button" class="sync-pill" title="클라우드 동기화 설정 열기" hidden>로컬 저장</button>
       </div>
 
       <!-- Centered Frosted Location Pill (Gradient Weather Signature) -->
@@ -688,9 +688,12 @@
           </div>
         </div>
 
-        <!-- Developer / Advanced Cloud & API Settings (Collapsed by default, completely hidden in ?share=1 mode) -->
-        <details id="advancedSettingsDetails" class="advanced-details">
-          <summary class="advanced-summary">고급 설정 (관리자 · Supabase / 기상청 API 키 · Scriptable · 백업)</summary>
+        <!-- Developer / Advanced Cloud & API Settings (Strictly hidden by default; unlocked ONLY via Supabase server auth) -->
+        <details id="advancedSettingsDetails" class="advanced-details" hidden>
+          <summary class="advanced-summary">고급 설정 (관리자 인증됨 · Supabase / 기상청 API 키 · Scriptable · 백업)</summary>
+          <div class="action-row" style="justify-content:flex-end; margin-top:0.75rem;">
+            <button id="adminLogoutBtn" type="button" class="ts-button danger sm">관리자 모드 잠금 (로그아웃)</button>
+          </div>
           <div class="sync-grid" style="margin-top:0.85rem;">
             <div class="panel">
               <div class="panel-head">
@@ -973,14 +976,38 @@
     </div>
   </div>
 
+  <!-- Admin Server-Side Verification Modal (Hidden 5-tap trigger on title or #admin-key= hash) -->
+  <div id="adminAuthModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="adminAuthTitle">
+    <div class="modal-dialog" style="max-width:400px;">
+      <div class="panel-head">
+        <h2 id="adminAuthTitle">관리자 인증</h2>
+        <button id="closeAdminAuthModalBtn" type="button" class="ghost-btn" aria-label="닫기">닫기</button>
+      </div>
+      <p class="panel-note" style="margin-bottom:0.85rem;">
+        Supabase 서버에 등록된 관리자 암호를 확인한 뒤 고급 설정을 엽니다.
+      </p>
+      <form id="adminAuthForm">
+        <div class="form-group">
+          <label for="adminPasscodeInput">관리자 암호</label>
+          <input id="adminPasscodeInput" class="field-input" style="width:100%;" type="password" placeholder="관리자 암호 입력" autocomplete="current-password" required />
+        </div>
+        <p id="adminAuthStatus" class="ai-auto-status" style="margin-top:0; margin-bottom:0.85rem;"></p>
+        <div class="action-row" style="justify-content:flex-end;">
+          <button type="button" id="cancelAdminAuthBtn" class="ts-button secondary sm">취소</button>
+          <button type="submit" id="submitAdminAuthBtn" class="ts-button sm">인증하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
 
-  <script src="js/outfit-engine.js?v=29"></script>
-  <script src="js/astronomy.js?v=29"></script>
-  <script src="js/weather-providers.js?v=29"></script>
-  <script src="js/weather-scene.js?v=29"></script>
-  <script src="js/garment-illustrations.js?v=29"></script>
-  <script src="js/cloud-sync.js?v=29"></script>
-  <script src="js/app.js?v=29"></script>
+  <script src="js/outfit-engine.js?v=30"></script>
+  <script src="js/astronomy.js?v=30"></script>
+  <script src="js/weather-providers.js?v=30"></script>
+  <script src="js/weather-scene.js?v=30"></script>
+  <script src="js/garment-illustrations.js?v=30"></script>
+  <script src="js/cloud-sync.js?v=30"></script>
+  <script src="js/app.js?v=30"></script>
 </body>
 </html>

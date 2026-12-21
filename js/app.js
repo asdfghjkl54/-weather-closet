@@ -8,7 +8,6 @@
   const Visuals = window.GarmentVisuals;
   const Cloud = window.CloudSync;
   const STORAGE_KEY = 'weather_closet_data_v1';
-  const SHARE_MODE_KEY = 'weather_closet_share_mode_v1';
   const SURFACE_THEME_KEY = 'weather_closet_surface_theme_v1';
   let surfaceThemeMode = (() => {
     try {
@@ -18,29 +17,77 @@
     }
   })();
 
-  const isShareMode = (() => {
-    try {
-      const sp = new URLSearchParams(location.search);
-      if (sp.get('admin') === '1') {
-        sessionStorage.removeItem(SHARE_MODE_KEY);
-        return false;
-      }
-      if (sp.get('share') === '1') {
-        sessionStorage.setItem(SHARE_MODE_KEY, '1');
-        return true;
-      }
-      return sessionStorage.getItem(SHARE_MODE_KEY) === '1';
-    } catch (_) {
-      return false;
-    }
-  })();
+  // Security-first default: Consumer/Friend mode is ALWAYS the default.
+  // Admin UI (Advanced Settings / Developer Controls) unlocks ONLY after Supabase server verification.
+  let isAdminVerified = false;
+  let isShareMode = true;
 
   function applyShareModeUI() {
+    isShareMode = !isAdminVerified;
     const adv = $('advancedSettingsDetails');
-    if (adv) adv.hidden = isShareMode;
+    if (adv) {
+      adv.hidden = !isAdminVerified;
+      if (!isAdminVerified) adv.open = false;
+    }
     const headerPill = $('headerSyncPill');
-    if (headerPill && isShareMode) {
-      headerPill.hidden = true;
+    if (headerPill) {
+      headerPill.hidden = !isAdminVerified;
+    }
+  }
+
+  function openAdminAuthModal() {
+    if (isAdminVerified) {
+      switchView('sync');
+      const adv = $('advancedSettingsDetails');
+      if (adv) adv.open = true;
+      showToast('이미 관리자 모드로 인증되어 있습니다.');
+      return;
+    }
+    const modal = $('adminAuthModal');
+    if (!modal) return;
+    if ($('adminPasscodeInput')) $('adminPasscodeInput').value = '';
+    if ($('adminAuthStatus')) {
+      $('adminAuthStatus').textContent = '';
+      $('adminAuthStatus').className = 'ai-auto-status';
+    }
+    modal.classList.add('open');
+    $('adminPasscodeInput')?.focus();
+  }
+
+  function closeAdminAuthModal() {
+    $('adminAuthModal')?.classList.remove('open');
+  }
+
+  async function initAdminSession() {
+    // 1. Check secret hash entry (#admin-key=...) and immediately strip from URL bar
+    const hash = location.hash || '';
+    if (hash.startsWith('#admin-key=')) {
+      const rawPass = decodeURIComponent(hash.slice('#admin-key='.length)).trim();
+      if (history && history.replaceState) {
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      if (rawPass && Cloud && Cloud.loginAdmin) {
+        const res = await Cloud.loginAdmin(rawPass);
+        if (res && res.ok) {
+          isAdminVerified = true;
+          applyShareModeUI();
+          renderWeatherComparison();
+          showToast('관리자 서버 인증이 완료되었습니다.');
+          return;
+        }
+        showToast(res?.error || '관리자 인증에 실패했습니다.');
+      }
+      return;
+    }
+
+    // 2. Otherwise silently verify existing signed admin token against Supabase server
+    if (Cloud && Cloud.loadAdminToken && Cloud.loadAdminToken()) {
+      const res = await Cloud.verifyAdminToken();
+      if (res && res.ok && res.valid) {
+        isAdminVerified = true;
+        applyShareModeUI();
+        renderWeatherComparison();
+      }
     }
   }
 
@@ -3755,6 +3802,70 @@
       renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
     });
 
+    // Hidden 5-tap gesture on app title ("몇도룩") to open Server-Side Admin Auth Modal
+    let titleTapCount = 0;
+    let titleTapResetTimer = null;
+    $('brandTitleTap')?.addEventListener('click', () => {
+      titleTapCount++;
+      clearTimeout(titleTapResetTimer);
+      titleTapResetTimer = setTimeout(() => {
+        titleTapCount = 0;
+      }, 2400);
+      if (titleTapCount >= 5) {
+        titleTapCount = 0;
+        openAdminAuthModal();
+      }
+    });
+
+    $('closeAdminAuthModalBtn')?.addEventListener('click', closeAdminAuthModal);
+    $('cancelAdminAuthBtn')?.addEventListener('click', closeAdminAuthModal);
+    $('adminAuthModal')?.addEventListener('click', (e) => {
+      if (e.target === $('adminAuthModal')) closeAdminAuthModal();
+    });
+
+    $('adminAuthForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = $('adminPasscodeInput');
+      const statusEl = $('adminAuthStatus');
+      const submitBtn = $('submitAdminAuthBtn');
+      const passcode = (input?.value || '').trim();
+      if (!passcode || !Cloud || !Cloud.loginAdmin) return;
+
+      if (submitBtn) submitBtn.disabled = true;
+      if (statusEl) {
+        statusEl.className = 'ai-auto-status';
+        statusEl.textContent = 'Supabase 서버에서 관리자 암호를 확인하는 중...';
+      }
+
+      const res = await Cloud.loginAdmin(passcode);
+      if (submitBtn) submitBtn.disabled = false;
+
+      if (res && res.ok) {
+        isAdminVerified = true;
+        applyShareModeUI();
+        renderWeatherComparison();
+        closeAdminAuthModal();
+        switchView('sync');
+        const adv = $('advancedSettingsDetails');
+        if (adv) adv.open = true;
+        showToast('관리자 서버 인증 완료 · 고급 설정이 열렸습니다.');
+      } else {
+        if (statusEl) {
+          statusEl.className = 'ai-auto-status warn';
+          statusEl.textContent = res?.error || '관리자 인증에 실패했습니다.';
+        }
+        input?.select();
+      }
+    });
+
+    $('adminLogoutBtn')?.addEventListener('click', () => {
+      if (Cloud && Cloud.clearAdminToken) Cloud.clearAdminToken();
+      isAdminVerified = false;
+      applyShareModeUI();
+      renderWeatherComparison();
+      showToast('관리자 모드를 잠갔습니다.');
+    });
+
     // Surface Theme Toggle (Auto Weather-Adaptive Light/Dusk <-> Dimension Dark Glass)
     $('themeModeToggleBtn')?.addEventListener('click', () => {
       surfaceThemeMode = surfaceThemeMode === 'dark' ? 'auto' : 'dark';
@@ -3974,6 +4085,7 @@
   populateCommuteHourSelects();
   bindEvents();
   applyShareModeUI();
+  initAdminSession();
 
   // Check if opened via Magic Sync Link (#sync=...)
   const appliedMagic = Cloud ? Cloud.tryApplyMagicLinkFromHash() : null;
