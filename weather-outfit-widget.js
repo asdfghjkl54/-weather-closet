@@ -834,27 +834,30 @@ function simpleHash(str) {
 
 async function resolveGarmentImage(item) {
   if (item && item.photoUrl && typeof item.photoUrl === "string") {
+    const isCutout = /\.png(\?|$)/i.test(item.photoUrl);
+    const ext = isCutout ? "png" : "jpg";
     const fm = FileManager.local();
-    const cacheFile = fm.joinPath(fm.cacheDirectory(), `closet-img-${simpleHash(item.photoUrl)}.jpg`);
+    const cacheFile = fm.joinPath(fm.cacheDirectory(), `closet-img-${simpleHash(item.photoUrl)}.${ext}`);
     try {
       if (fm.fileExists(cacheFile)) {
         const cached = Image.fromFile(cacheFile);
-        if (cached) return { image: cached, isPhoto: true };
+        if (cached) return { image: cached, isPhoto: true, isCutout };
       }
       const req = new Request(item.photoUrl);
       req.timeoutInterval = 5;
       const img = await req.loadImage();
       if (img) {
         try {
-          fm.writeImage(cacheFile, img);
+          if (isCutout) fm.write(cacheFile, Data.fromPNG(img));
+          else fm.writeImage(cacheFile, img);
         } catch (_) {}
-        return { image: img, isPhoto: true };
+        return { image: img, isPhoto: true, isCutout };
       }
     } catch (e) {
       console.log("Photo fetch fallback to illustration: " + e);
     }
   }
-  return { image: drawGarmentIllustration(item), isPhoto: false };
+  return { image: drawGarmentIllustration(item), isPhoto: false, isCutout: false };
 }
 
 // -------------------- Widget UI Builder --------------------
@@ -921,14 +924,14 @@ function addVisualTile(parent, item, visual, colors, opts) {
   stage.backgroundColor = colors.stageBg;
   stage.cornerRadius = 8;
   stage.centerAlignContent();
-  const stagePad = visual.isPhoto ? 0 : 3;
+  const stagePad = (visual.isPhoto && !visual.isCutout) ? 0 : 3;
   stage.setPadding(stagePad, stagePad, stagePad, stagePad);
   stage.size = new Size(opts.imgSize + stagePad * 2, opts.imgSize + stagePad * 2);
 
   const imgEl = stage.addImage(visual.image);
   imgEl.imageSize = new Size(opts.imgSize, opts.imgSize);
-  imgEl.cornerRadius = visual.isPhoto ? 8 : 4;
-  if (visual.isPhoto) imgEl.applyFillingContentMode();
+  imgEl.cornerRadius = (visual.isPhoto && !visual.isCutout) ? 8 : 4;
+  if (visual.isPhoto && !visual.isCutout) imgEl.applyFillingContentMode();
   else imgEl.applyFittingContentMode();
 
   if (opts.showCategory) {

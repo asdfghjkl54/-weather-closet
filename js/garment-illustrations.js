@@ -406,10 +406,16 @@
     return null;
   }
 
+  function isCutoutImage(src) {
+    if (!src || typeof src !== 'string') return false;
+    return src.startsWith('data:image/png') || /\.png(\?|$)/i.test(src);
+  }
+
   function renderItemVisualHtml(item, opts = {}) {
     const imgSrc = getItemVisualSrc(item);
     if (imgSrc) {
-      return `<img class="garment-photo" src="${escapeAttr(imgSrc)}" alt="${escapeAttr(item?.name || '')}" loading="lazy" />`;
+      const cutoutCls = isCutoutImage(imgSrc) ? ' is-cutout' : '';
+      return `<img class="garment-photo${cutoutCls}" src="${escapeAttr(imgSrc)}" alt="${escapeAttr(item?.name || '')}" loading="lazy" />`;
     }
     return renderGarmentSvg(item, opts.svgClass || 'garment-svg');
   }
@@ -427,6 +433,7 @@
     detectSilhouette,
     renderGarmentSvg,
     renderItemVisualHtml,
-    getItemVisualSrc
+    getItemVisualSrc,
+    isCutoutImage
   };
 })(window);

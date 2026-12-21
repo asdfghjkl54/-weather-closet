@@ -1355,13 +1355,16 @@
     const activeSrc = pendingPhotoDataUrl || pendingPhotoUrl;
 
     if (activeSrc) {
+      const isCutout = Visuals && Visuals.isCutoutImage ? Visuals.isCutoutImage(activeSrc) : false;
       box.className = 'photo-preview-stage has-photo';
-      box.innerHTML = `<img src="${escapeHtml(activeSrc)}" alt="선택한 옷 사진 미리보기" />`;
+      box.innerHTML = `<img class="${isCutout ? 'is-cutout' : ''}" src="${escapeHtml(activeSrc)}" alt="선택한 옷 사진 미리보기" />`;
       rmBtn.style.display = 'inline-flex';
       if (aiCurBtn) aiCurBtn.style.display = pendingPhotoDataUrl ? 'inline-flex' : 'none';
-      hint.textContent = Cloud && Cloud.isConfigured()
-        ? '실물 사진이 선택되었습니다. 저장 시 클라우드에 자동 업로드됩니다.'
-        : '실물 사진이 선택되었습니다. 코디 보드와 위젯에 이 사진이 표시됩니다.';
+      hint.textContent = isCutout
+        ? '✨ 투명 누끼 PNG가 적용되었습니다! 룩북과 위젯에 깔끔하게 표시됩니다.'
+        : Cloud && Cloud.isConfigured()
+          ? '실물 사진이 선택되었습니다. 저장 시 클라우드에 자동 업로드됩니다.'
+          : '실물 사진이 선택되었습니다. 코디 보드와 위젯에 이 사진이 표시됩니다.';
     } else {
       const draftItem = {
         name: $('itemName').value.trim() || '새 옷',
@@ -1628,10 +1631,49 @@
         const img = new Image();
         img.onload = () => {
           const ratio = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * ratio));
+          const h = Math.max(1, Math.round(img.height * ratio));
           const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * ratio);
-          canvas.height = Math.round(img.height * ratio);
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+
+          // Detect alpha transparency (e.g., iOS cutout sticker / transparent PNG) so we preserve PNG alpha!
+          let hasAlpha = false;
+          const mime = String(file.type || '').toLowerCase();
+          if (mime.includes('png') || mime.includes('webp') || !mime) {
+            try {
+              const data = ctx.getImageData(0, 0, w, h).data;
+              let transparentCount = 0;
+              const step = Math.max(4, Math.floor(data.length / 4 / 2000) * 4);
+              for (let i = 3; i < data.length; i += step) {
+                if (data[i] < 245) {
+                  transparentCount++;
+                  if (transparentCount >= 8) {
+                    hasAlpha = true;
+                    break;
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+
+          if (hasAlpha) {
+            // Slightly tighter cap (420px) for transparent PNG cutouts to stay fast & light
+            if (Math.max(w, h) > 420) {
+              const r2 = 420 / Math.max(w, h);
+              const c2 = document.createElement('canvas');
+              c2.width = Math.max(1, Math.round(w * r2));
+              c2.height = Math.max(1, Math.round(h * r2));
+              c2.getContext('2d').drawImage(canvas, 0, 0, c2.width, c2.height);
+              resolve(c2.toDataURL('image/png'));
+              return;
+            }
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
           resolve(canvas.toDataURL('image/jpeg', 0.8));
         };
         img.onerror = reject;
@@ -1640,6 +1682,29 @@
       reader.onerror = reject;
       reader.readAsDataURL(file);
     });
+  }
+
+  async function attachPhotoBlob(blob, sourceLabel = '사진') {
+    const dataUrl = await resizeImageToDataUrl(blob, 480);
+    pendingPhotoDataUrl = dataUrl;
+    pendingPhotoUrl = null;
+    clearPhotoOffer();
+    const isCutout = Visuals && Visuals.isCutoutImage ? Visuals.isCutoutImage(dataUrl) : false;
+    if (!userManuallyPickedColor) {
+      const detectedColor = await extractDominantGarmentColor(dataUrl);
+      if (detectedColor) {
+        selectModalColor(detectedColor);
+        showToast(
+          isCutout
+            ? `✨ 투명 누끼 스티커 적용 완료! 대표 색상(${Engine.COLOR_META[detectedColor]?.label || detectedColor}) 자동 선택`
+            : `${sourceLabel}에서 대표 색상(${Engine.COLOR_META[detectedColor]?.label || detectedColor})을 자동 선택했습니다.`
+        );
+        updatePhotoPreview();
+        return;
+      }
+    }
+    updatePhotoPreview();
+    showToast(isCutout ? '✨ 투명 누끼 스티커를 붙여넣었습니다!' : `${sourceLabel}을(를) 적용했습니다.`);
   }
 
   function downloadJson(payload, filename) {
@@ -2140,20 +2205,67 @@
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        pendingPhotoDataUrl = await resizeImageToDataUrl(file, 480);
-        pendingPhotoUrl = null;
-        clearPhotoOffer();
-        // Auto-detect dominant garment color from center of photo (0.1s local canvas)
-        if (!userManuallyPickedColor) {
-          const detectedColor = await extractDominantGarmentColor(pendingPhotoDataUrl);
-          if (detectedColor) {
-            selectModalColor(detectedColor);
-            showToast(`사진에서 대표 색상(${Engine.COLOR_META[detectedColor]?.label || detectedColor})을 자동 선택했습니다.`);
-          }
-        }
-        updatePhotoPreview();
+        await attachPhotoBlob(file, '사진');
       } catch (err) {
         showToast('사진을 불러오지 못했습니다.');
+      }
+    });
+
+    // One-tap iPhone cutout sticker / clipboard image paste button
+    $('pasteClipboardPhotoBtn')?.addEventListener('click', async () => {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        showToast('이 브라우저는 버튼 붙여넣기를 지원하지 않습니다. Ctrl+V로 붙여넣거나 [사진 촬영 / 선택]을 이용해 주세요.');
+        return;
+      }
+      const btn = $('pasteClipboardPhotoBtn');
+      btn.disabled = true;
+      btn.textContent = '붙여넣는 중...';
+      try {
+        const items = await navigator.clipboard.read();
+        let imgBlob = null;
+        for (const item of items) {
+          // Prefer PNG first so transparent iPhone cutout stickers keep full alpha!
+          const preferred = item.types.find((t) => t === 'image/png') || item.types.find((t) => t.startsWith('image/'));
+          if (preferred) {
+            imgBlob = await item.getType(preferred);
+            break;
+          }
+        }
+        if (!imgBlob) {
+          showToast('클립보드에 복사된 이미지가 없습니다. 아이폰 사진 앱에서 옷을 길게 눌러 [복사]한 뒤 다시 눌러주세요.');
+        } else {
+          await attachPhotoBlob(imgBlob, '클립보드 누끼 사진');
+        }
+      } catch (err) {
+        if (err && err.name === 'NotAllowedError') {
+          showToast('붙여넣기 권한이 취소되었습니다. 다시 누른 뒤 팝업에서 [붙여넣기]를 허용해 주세요.');
+        } else {
+          showToast('클립보드 이미지를 읽지 못했습니다. PC에서는 모달 안에서 Ctrl+V로 바로 붙여넣을 수 있습니다.');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '📋 누끼 사진 붙여넣기';
+      }
+    });
+
+    // PC Ctrl+V / native paste event inside Add/Edit Garment Modal
+    document.addEventListener('paste', async (e) => {
+      if (!$('itemModal')?.classList.contains('open')) return;
+      const cd = e.clipboardData;
+      if (!cd || !cd.items) return;
+      for (const item of cd.items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            try {
+              await attachPhotoBlob(blob, '클립보드 사진');
+            } catch (_) {
+              showToast('붙여넣은 사진을 처리하지 못했습니다.');
+            }
+          }
+          break;
+        }
       }
     });
 
