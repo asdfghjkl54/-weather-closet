@@ -1157,6 +1157,57 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* GPS Permission Help & Privacy Box */
+.gps-help-box {
+  margin-top: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--signal-warn-bg);
+  border: 1px solid #f4d3bc;
+  font-size: 0.77rem;
+  color: var(--ink);
+  line-height: 1.48;
+}
+
+.gps-help-box strong {
+  color: var(--signal-warn);
+}
+
+.privacy-note-box {
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.privacy-note-title {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--ink);
+  margin-bottom: 0.25rem;
+}
+
+/* Collapsible Developer / Advanced Settings */
+.advanced-details {
+  margin-top: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 0.75rem 1rem;
+}
+
+.advanced-summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 630;
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.advanced-summary:hover {
+  color: var(--ink);
+}
+
 /* Closet Table / Grid */
 .closet-controls {
   display: flex;

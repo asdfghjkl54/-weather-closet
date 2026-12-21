@@ -46,7 +46,7 @@
   }
 
   function buildFriendShareLink() {
-    return `${location.origin}${location.pathname}`;
+    return `${location.origin}${location.pathname}?share=1`;
   }
 
   function loadConfig() {

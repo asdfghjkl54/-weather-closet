@@ -8,6 +8,81 @@
   const Visuals = window.GarmentVisuals;
   const Cloud = window.CloudSync;
   const STORAGE_KEY = 'weather_closet_data_v1';
+  const SHARE_MODE_KEY = 'weather_closet_share_mode_v1';
+
+  const isShareMode = (() => {
+    try {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get('admin') === '1') {
+        sessionStorage.removeItem(SHARE_MODE_KEY);
+        return false;
+      }
+      if (sp.get('share') === '1') {
+        sessionStorage.setItem(SHARE_MODE_KEY, '1');
+        return true;
+      }
+      return sessionStorage.getItem(SHARE_MODE_KEY) === '1';
+    } catch (_) {
+      return false;
+    }
+  })();
+
+  function applyShareModeUI() {
+    const adv = $('advancedSettingsDetails');
+    if (adv) adv.hidden = isShareMode;
+    const headerPill = $('headerSyncPill');
+    if (headerPill && isShareMode) {
+      headerPill.hidden = true;
+    }
+  }
+
+  // Privacy-safe one-shot location lookup (~1km neighborhood precision, NEVER tracks)
+  function requestOneShotApproxLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject({ code: 'unsupported', message: '이 브라우저에서는 GPS 위치 기능을 지원하지 않습니다.' });
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          // Round to 2 decimal places (~1.1km neighborhood precision) to protect exact address privacy
+          const lat = Math.round(pos.coords.latitude * 100) / 100;
+          const lon = Math.round(pos.coords.longitude * 100) / 100;
+          resolve({ lat, lon });
+        },
+        (err) => {
+          if (err && err.code === 1) {
+            reject({ code: 'denied', message: '위치 접근 권한이 차단되어 있습니다.' });
+          } else if (err && err.code === 3) {
+            reject({ code: 'timeout', message: '실내 GPS 신호 확인 시간이 초과되었습니다.' });
+          } else {
+            reject({ code: 'unavailable', message: '현재 위치 정보를 확인할 수 없습니다.' });
+          }
+        },
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 120000 }
+      );
+    });
+  }
+
+  function showGpsPermissionGuide(errObj) {
+    const help = $('gpsPermissionHelp');
+    if (!help) return;
+    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    const reason = errObj?.message || '위치 권한이 허용되지 않았습니다.';
+    help.hidden = false;
+    help.innerHTML = isIos
+      ? `
+        <strong>${escapeHtml(reason)}</strong><br/>
+        • iPhone <b>설정 → 개인정보 보호 및 보안 → 위치 서비스 → Safari 웹사이트 → '앱을 사용하는 동안'</b> 선택<br/>
+        • Safari 주소창 왼쪽 <b>웹사이트 설정 → 위치 → 허용</b> 확인<br/>
+        • <b>팁:</b> 위치 권한을 켜지 않아도 위 <b>지역 검색</b>(예: 판교, 분당)으로 바로 추가할 수 있습니다.
+      `
+      : `
+        <strong>${escapeHtml(reason)}</strong><br/>
+        • 브라우저 주소창 왼쪽 자물쇠/설정 아이콘 → <b>위치 권한 허용</b> 후 다시 시도해 주세요.<br/>
+        • <b>팁:</b> GPS 없이도 위 <b>지역 검색</b>으로 동·구·시를 바로 추가할 수 있습니다.
+      `;
+  }
 
   let wardrobe = loadWardrobe();
   let currentScenario = 'live';
@@ -122,6 +197,10 @@
     $('citySearchInput').value = '';
     $('citySearchResults').innerHTML = '';
     $('gpsLabelInput').value = '';
+    if ($('gpsPermissionHelp')) {
+      $('gpsPermissionHelp').hidden = true;
+      $('gpsPermissionHelp').innerHTML = '';
+    }
     renderSavedCitiesModalList();
     $('cityModal').classList.add('open');
     $('citySearchInput').focus();
@@ -316,13 +395,18 @@
 
     try {
       let lat, lon, cityName;
-      if (useGps && navigator.geolocation) {
-        const pos = await new Promise((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000 })
-        );
-        lat = pos.coords.latitude;
-        lon = pos.coords.longitude;
-        cityName = '현재 위치';
+      if (useGps) {
+        try {
+          const approx = await requestOneShotApproxLocation();
+          lat = approx.lat;
+          lon = approx.lon;
+          cityName = '내 주변 (~1km)';
+        } catch (gpsErr) {
+          openCityModal();
+          showGpsPermissionGuide(gpsErr);
+          showToast('위치 권한이 꺼져 있어 지역 관리 창을 열었습니다.');
+          return;
+        }
       } else {
         const c = findCityById(cityKey);
         lat = c.lat;
@@ -584,8 +668,8 @@
           return `
             <div class="api-card">
               <div class="api-card-head"><span class="api-card-name">${shortName}</span></div>
-              <div class="api-card-meta">공공데이터 무료 API 키를 입력하면 기상청 실황·예보를 비교합니다.</div>
-              <button type="button" class="api-card-btn jump-kma-btn">키 설정하기</button>
+              <div class="api-card-meta">${isShareMode ? '일시적으로 조회할 수 없습니다.' : '서버 프록시 또는 개인 API 키 설정 시 비교됩니다.'}</div>
+              ${isShareMode ? '' : '<button type="button" class="api-card-btn jump-kma-btn">고급 설정</button>'}
             </div>
           `;
         }
@@ -1095,27 +1179,24 @@
     });
 
     $('saveGpsCityBtn')?.addEventListener('click', async () => {
-      if (!navigator.geolocation) {
-        showToast('이 브라우저에서는 GPS 위치를 사용할 수 없습니다.');
-        return;
-      }
       const btn = $('saveGpsCityBtn');
+      const help = $('gpsPermissionHelp');
+      if (help) help.hidden = true;
       btn.disabled = true;
       btn.textContent = '위치 확인 중...';
       try {
-        const pos = await new Promise((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 7000 })
-        );
-        const label = ($('gpsLabelInput')?.value || '').trim() || '내 현재 위치';
+        const approx = await requestOneShotApproxLocation();
+        const label = ($('gpsLabelInput')?.value || '').trim() || '내 주변';
         addCustomCity({
           name: label,
-          sub: `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude
+          sub: `1회성 근사 위치 (~1km · ${approx.lat.toFixed(2)}, ${approx.lon.toFixed(2)})`,
+          lat: approx.lat,
+          lon: approx.lon
         });
         closeCityModal();
-      } catch (_) {
-        showToast('GPS 위치 권한을 허용해 주세요.');
+      } catch (err) {
+        showGpsPermissionGuide(err);
+        showToast(err?.message || 'GPS 위치 권한을 확인해 주세요.');
       } finally {
         btn.disabled = false;
         btn.textContent = '현재 위치 저장';
@@ -1342,6 +1423,8 @@
       const kmaBtn = e.target.closest('.jump-kma-btn');
       if (kmaBtn) {
         switchView('sync');
+        const adv = $('advancedSettingsDetails');
+        if (adv && !adv.hidden) adv.open = true;
         setTimeout(() => $('kmaApiKeyInput')?.focus(), 80);
         return;
       }
@@ -1352,6 +1435,14 @@
         loadLiveWeather(false);
         showToast('기준 날씨 API 소스를 변경했습니다.');
       }
+    });
+
+    // Primary weather source dropdown (in main clean settings card)
+    $('primaryWeatherSource')?.addEventListener('change', (e) => {
+      if (!Providers) return;
+      Providers.saveApiConfig({ primarySource: e.target.value });
+      loadLiveWeather(false);
+      showToast('날씨 기준 소스를 변경했습니다.');
     });
 
     // PWA 1-Second Magic Link Paste Connect
@@ -1635,6 +1726,7 @@
 
   buildColorPalette();
   bindEvents();
+  applyShareModeUI();
 
   // Check if opened via Magic Sync Link (#sync=...)
   const appliedMagic = Cloud ? Cloud.tryApplyMagicLinkFromHash() : null;

@@ -75,7 +75,7 @@
         <button class="view-tab" role="tab" aria-selected="true" aria-controls="view-home" data-view="home">오늘 코디</button>
         <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-closet" data-view="closet">내 옷장 (<span id="tabClosetCount">0</span>)</button>
         <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-widget" data-view="widget">위젯 미리보기</button>
-        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">클라우드·API 설정</button>
+        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">설정 · 공유</button>
       </div>
       <div class="scenario-bar">
         <label for="scenarioSelect">날씨 조건</label>
@@ -238,146 +238,139 @@
         </div>
       </section>
 
-      <!-- VIEW 4: CLOUD SYNC, WEATHER API & BACKUP -->
+      <!-- VIEW 4: SETTINGS, SHARE & COLLAPSED ADVANCED CLOUD/API -->
       <section id="view-sync" class="view" role="tabpanel" hidden>
         <div class="sync-grid">
-          <!-- Primary: Supabase 3-Device Real-time Sync -->
+          <!-- Consumer-friendly Settings & Sharing Card -->
           <div class="panel">
             <div class="panel-head">
-              <h2>Supabase 3기기 실시간 동기화</h2>
-              <span id="cloudSyncBadge" class="sync-pill">미연결</span>
+              <h2>앱 설정 및 공유</h2>
+              <span id="cloudSyncBadge" class="sync-pill">자동 저장</span>
             </div>
             <p class="panel-note">
-              현재 PC · 개인 노트북 · 아이폰(PWA) · Scriptable 위젯이 <strong>같은 옷장과 실물 사진</strong>을 실시간으로 공유합니다.
+              옷장과 관심 지역은 자동으로 안전하게 저장됩니다. 아래 버튼으로 내 다른 기기를 연결하거나 지인에게 앱을 공유할 수 있습니다.
             </p>
 
-            <!-- PWA Convenience: One-paste Magic Link Connect -->
-            <div class="magic-paste-box">
-              <label for="magicLinkPasteInput" class="magic-paste-label">아이폰 홈 화면 앱 / 새 기기 1초 연결 (링크 붙여넣기)</label>
-              <div class="input-with-btn">
-                <input id="magicLinkPasteInput" class="field-input" style="flex:1;" type="text" placeholder="복사한 다른 기기 연결 링크(#sync=...) 붙여넣기" autocomplete="off" />
-                <button id="applyMagicLinkBtn" type="button" class="ts-button sm">1초 연결</button>
-              </div>
+            <div class="form-group">
+              <label for="primaryWeatherSource">날씨 기준 선택</label>
+              <select id="primaryWeatherSource" class="field-select" style="width:100%;">
+                <option value="auto">자동 (기상청 우선 → Yr → Open-Meteo)</option>
+                <option value="kma">기상청 (KMA) 기준</option>
+                <option value="yr">Yr (MET Norway) 기준</option>
+                <option value="openMeteo">Open-Meteo 기준</option>
+              </select>
             </div>
 
-            <form id="cloudConfigForm" class="cloud-form">
-              <div class="form-group">
-                <label for="sbUrl">Supabase Project URL</label>
-                <input id="sbUrl" class="field-input" style="width:100%;" type="url" placeholder="https://xxxxx.supabase.co" autocomplete="off" />
-              </div>
-              <div class="form-group">
-                <label for="sbAnonKey">Supabase Publishable / Anon Key</label>
-                <input id="sbAnonKey" class="field-input" style="width:100%;" type="password" placeholder="eyJhbGciOiJIUzI1NiIs... 또는 sb_publishable_..." autocomplete="off" />
-              </div>
-              <div class="form-group">
-                <label for="sbSyncKey">내 옷장 동기화 코드 (8자 이상 비밀 키)</label>
-                <div class="input-with-btn">
-                  <input id="sbSyncKey" class="field-input" style="flex:1;" type="text" placeholder="예: closet-9k3m2p7x" autocomplete="off" />
-                  <button id="genSyncKeyBtn" type="button" class="ts-button secondary sm">자동 생성</button>
-                </div>
-              </div>
-              <div class="action-row" style="margin-bottom:0.85rem;">
-                <button type="submit" class="ts-button">연결 및 동기화</button>
-                <button id="syncNowBtn" type="button" class="ts-button secondary">지금 동기화</button>
-                <button id="disconnectCloudBtn" type="button" class="ts-button danger sm">연결 해제</button>
-              </div>
-            </form>
-
-            <p id="cloudSyncStatus" class="sync-status-line">
-              Supabase를 연결하면 옷 추가·수정·세탁 토글과 실물 사진이 자동으로 모든 기기에 반영됩니다.
-            </p>
-
-            <div id="multiDeviceTools" class="multi-device-box" hidden>
-              <div class="multi-device-title">기기 연결 · 지인 공유</div>
-              <p style="margin:0 0 0.65rem; font-size:0.82rem; color:var(--ink-muted);">
-                <strong>내 기기 연결 링크</strong>는 내 노트북·아이폰용(내 옷장 포함), <strong>지인 공유 링크</strong>는 타인이 각자 새 옷장으로 바로 시작하는 링크입니다.
-              </p>
-              <div class="action-row">
-                <button id="copyMagicLinkBtn" type="button" class="ts-button secondary sm">내 다른 기기 연결 링크 복사</button>
-                <button id="copyFriendLinkBtn" type="button" class="ts-button secondary sm">지인·타인 공유 링크 복사</button>
-                <button id="downloadWidgetCloudBtn" type="button" class="ts-button secondary sm">Scriptable 설정 파일 저장</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right: Weather API Settings (Yr + KMA + Open-Meteo) -->
-          <div class="panel-warm">
-            <div class="panel-head">
-              <h2>날씨 API 설정 (Yr · 기상청 · Open-Meteo)</h2>
-              <button id="copySqlBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.25rem 0.6rem; font-size:0.8rem;">SQL 복사</button>
-            </div>
-            <p class="panel-note">
-              <strong>Yr (MET Norway)</strong>와 <strong>Open-Meteo (날씨 + US AQI·황사)</strong>는 키 없이 즉시 비교됩니다. <strong>공공데이터포털 기상청 단기예보 키</strong>를 넣으면 기상청 실측 기온·예보까지 3개 소스를 나란히 비교합니다.
-            </p>
-
-            <form id="weatherApiForm">
-              <div class="form-group">
-                <label for="primaryWeatherSource">코디 추천 기준 날씨 소스</label>
-                <select id="primaryWeatherSource" class="field-select" style="width:100%;">
-                  <option value="auto">자동 (기상청 우선 → Yr → Open-Meteo)</option>
-                  <option value="yr">Yr (MET Norway) 기준</option>
-                  <option value="kma">기상청 (KMA 공공데이터) 기준</option>
-                  <option value="openMeteo">Open-Meteo 기준</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="kmaApiKeyInput">기상청 단기예보 API 인증키 (선택 · 무료)</label>
-                <input id="kmaApiKeyInput" class="field-input" style="width:100%;" type="password" placeholder="공공데이터포털 Encoding 또는 Decoding 키 붙여넣기" autocomplete="off" />
-              </div>
-              <div class="action-row" style="margin-bottom:0.75rem;">
-                <button type="submit" class="ts-button sm">API 설정 저장 및 재조회</button>
-                <button id="clearKmaKeyBtn" type="button" class="ts-button secondary sm">기상청 키 삭제</button>
-              </div>
-            </form>
-            <p id="kmaKeyStatus" style="margin:0 0 1rem; font-size:0.82rem; color:var(--ink-muted);">
-              기상청 키 미입력 — 현재 Yr (MET Norway) + Open-Meteo 2개 소스로 실시간 비교 중입니다.
-            </p>
-
-            <ol class="steps-ol" style="padding-top:0.85rem; border-top:1px solid var(--line);">
-              <li><a href="https://www.data.go.kr/data/15084084/openapi.do" target="_blank" rel="noopener" style="color:var(--indigo); font-weight:600;">공공데이터포털 기상청 단기예보</a>에서 무료 <strong>활용신청</strong> 후 일반 인증키 복사.</li>
-              <li>위 입력칸에 붙여넣고 <strong>저장 및 재조회</strong>를 누르면 초단기실황(실측 기온·습도·풍속)과 단기예보가 Yr와 나란히 비교됩니다.</li>
-              <li>아이폰 위젯: <code>wardrobe-cloud.json</code>과 <code>weather-outfit-widget.js</code>를 <strong>iCloud Drive → Scriptable</strong>에 복사.</li>
-            </ol>
-
-            <div style="margin-top:0.95rem; padding-top:0.85rem; border-top:1px solid var(--line);">
+            <div style="margin-bottom:1rem;">
               <label class="check-label">
                 <input type="checkbox" id="avoidYesterdayChk" checked />
                 어제 입은 옷 중복 추천 방지 (착용 기록 반영)
               </label>
             </div>
-          </div>
-        </div>
 
-        <!-- Secondary: Local / iCloud Manual Backup & History -->
-        <div class="sync-grid" style="margin-top:0.25rem;">
-          <div class="panel">
-            <div class="panel-head">
-              <h2>로컬 파일 · iCloud 수동 백업</h2>
+            <div class="action-row" style="margin-bottom:0.85rem;">
+              <button id="copyMagicLinkBtn" type="button" class="ts-button sm">내 다른 기기 연결 링크 복사</button>
+              <button id="copyFriendLinkBtn" type="button" class="ts-button secondary sm">지인에게 앱 공유</button>
+              <button id="syncNowBtn" type="button" class="ts-button secondary sm">지금 동기화</button>
             </div>
-            <p class="panel-note">
-              클라우드 없이 오프라인으로만 쓰고 싶거나 백업본을 보관할 때 사용할 수 있습니다.
-            </p>
-            <div class="action-row" style="margin-bottom:0.75rem;">
-              <button id="linkFileBtn" type="button" class="ts-button secondary sm">로컬 JSON 파일 연결</button>
-              <button id="exportJsonBtn" type="button" class="ts-button secondary sm">Scriptable용 JSON 저장</button>
-              <button id="exportFullJsonBtn" type="button" class="ts-button secondary sm">사진 포함 백업</button>
-              <button id="importJsonBtn" type="button" class="ts-button secondary sm">JSON 불러오기</button>
-              <button id="resetSampleBtn" type="button" class="ts-button danger sm">샘플 옷장 복원</button>
-              <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+
+            <!-- One-paste Magic Link Connect for iPhone Home Screen PWA -->
+            <div class="magic-paste-box" style="margin-bottom:0.75rem;">
+              <label for="magicLinkPasteInput" class="magic-paste-label">내 다른 기기(아이폰 홈 화면 앱 등) 1초 연결</label>
+              <div class="input-with-btn">
+                <input id="magicLinkPasteInput" class="field-input" style="flex:1;" type="text" placeholder="복사한 내 다른 기기 연결 링크 붙여넣기" autocomplete="off" />
+                <button id="applyMagicLinkBtn" type="button" class="ts-button sm">연결</button>
+              </div>
             </div>
-            <p id="linkedFileStatus" style="margin:0; font-size:0.82rem; color:var(--ink-muted);">
-              현재 브라우저 로컬 저장소에 백업 중입니다.
+
+            <p id="cloudSyncStatus" class="sync-status-line">
+              자동 클라우드 동기화 준비 완료.
             </p>
           </div>
 
-          <div class="panel">
+          <!-- Right: Recent Wear History & Location Privacy Note -->
+          <div class="panel-warm">
             <div class="panel-head">
               <h2>최근 착용 기록</h2>
               <button id="clearHistoryBtn" type="button" class="ts-button secondary sm">기록 비우기</button>
             </div>
-            <div id="historyList" class="history-list"></div>
+            <div id="historyList" class="history-list" style="margin-bottom:1rem;"></div>
+
+            <div class="privacy-note-box">
+              <div class="privacy-note-title">위치 정보 보호 안내</div>
+              <p style="margin:0; font-size:0.8rem; color:var(--ink-muted); line-height:1.45;">
+                <strong>내 위치</strong> 기능은 사용자가 눌렀을 때 1회만 현재 날씨 확인 용도로 사용되며, 백그라운드 위치 추적을 하지 않습니다. 전송되는 좌표도 약 1km 동네 단위로 근사 처리됩니다.
+              </p>
+            </div>
           </div>
         </div>
+
+        <!-- Developer / Advanced Cloud & API Settings (Collapsed by default, completely hidden in ?share=1 mode) -->
+        <details id="advancedSettingsDetails" class="advanced-details">
+          <summary class="advanced-summary">고급 설정 (관리자 · Supabase / 기상청 API 키 · Scriptable · 백업)</summary>
+          <div class="sync-grid" style="margin-top:0.85rem;">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Supabase 직접 연결 설정</h2>
+              </div>
+              <form id="cloudConfigForm" class="cloud-form">
+                <div class="form-group">
+                  <label for="sbUrl">Supabase Project URL</label>
+                  <input id="sbUrl" class="field-input" style="width:100%;" type="url" placeholder="https://xxxxx.supabase.co" autocomplete="off" />
+                </div>
+                <div class="form-group">
+                  <label for="sbAnonKey">Supabase Publishable / Anon Key</label>
+                  <input id="sbAnonKey" class="field-input" style="width:100%;" type="password" placeholder="eyJhbGciOiJIUzI1NiIs... 또는 sb_publishable_..." autocomplete="off" />
+                </div>
+                <div class="form-group">
+                  <label for="sbSyncKey">내 옷장 동기화 코드 (8자 이상 비밀 키)</label>
+                  <div class="input-with-btn">
+                    <input id="sbSyncKey" class="field-input" style="flex:1;" type="text" placeholder="예: closet-9k3m2p7x" autocomplete="off" />
+                    <button id="genSyncKeyBtn" type="button" class="ts-button secondary sm">자동 생성</button>
+                  </div>
+                </div>
+                <div class="action-row" style="margin-bottom:0.85rem;">
+                  <button type="submit" class="ts-button sm">연결 및 동기화</button>
+                  <button id="downloadWidgetCloudBtn" type="button" class="ts-button secondary sm">Scriptable 설정 파일 저장</button>
+                  <button id="disconnectCloudBtn" type="button" class="ts-button danger sm">연결 해제</button>
+                </div>
+              </form>
+              <div id="multiDeviceTools" hidden></div>
+            </div>
+
+            <div class="panel-warm">
+              <div class="panel-head">
+                <h2>개인 기상청 API 키 &amp; 백업</h2>
+                <button id="copySqlBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.25rem 0.6rem; font-size:0.8rem;">SQL 복사</button>
+              </div>
+              <form id="weatherApiForm">
+                <div class="form-group">
+                  <label for="kmaApiKeyInput">개인 기상청 단기예보 API 인증키 (기본 프록시 사용 시 비워두세요)</label>
+                  <input id="kmaApiKeyInput" class="field-input" style="width:100%;" type="password" placeholder="비워두면 서버 공용 기상청 프록시 자동 사용" autocomplete="off" />
+                </div>
+                <div class="action-row" style="margin-bottom:0.65rem;">
+                  <button type="submit" class="ts-button sm">기상청 키 저장</button>
+                  <button id="clearKmaKeyBtn" type="button" class="ts-button secondary sm">개인 키 삭제</button>
+                </div>
+              </form>
+              <p id="kmaKeyStatus" style="margin:0 0 0.85rem; font-size:0.8rem; color:var(--ink-muted);">
+                기본 서버 기상청 프록시 자동 연결 중입니다.
+              </p>
+
+              <div class="action-row" style="padding-top:0.75rem; border-top:1px solid var(--line);">
+                <button id="linkFileBtn" type="button" class="ts-button secondary sm">로컬 JSON 연결</button>
+                <button id="exportJsonBtn" type="button" class="ts-button secondary sm">JSON 저장</button>
+                <button id="exportFullJsonBtn" type="button" class="ts-button secondary sm">사진 포함 백업</button>
+                <button id="importJsonBtn" type="button" class="ts-button secondary sm">JSON 불러오기</button>
+                <button id="resetSampleBtn" type="button" class="ts-button danger sm">샘플 복원</button>
+                <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+              </div>
+              <p id="linkedFileStatus" style="margin:0.55rem 0 0; font-size:0.78rem; color:var(--ink-muted);">
+                로컬 저장소 백업 활성.
+              </p>
+            </div>
+          </div>
+        </details>
       </section>
     </div>
   </main>
@@ -511,11 +504,15 @@
       <div id="citySearchResults" class="city-results"></div>
 
       <div class="city-gps-box">
-        <label for="gpsLabelInput" style="display:block; font-size:0.8rem; font-weight:630; color:var(--ink-muted); margin-bottom:0.35rem;">현재 GPS 위치를 별명으로 저장</label>
+        <label for="gpsLabelInput" style="display:block; font-size:0.8rem; font-weight:630; color:var(--ink-muted); margin-bottom:0.25rem;">현재 GPS 위치를 별명으로 저장 (1회성 조회 · 추적 안 함)</label>
+        <p style="margin:0 0 0.45rem; font-size:0.74rem; color:var(--ink-muted); line-height:1.4;">
+          버튼을 눌렀을 때 1회만 약 1km 동네 단위 좌표를 확인하며, 백그라운드 추적이나 정확한 주소 수집을 하지 않습니다.
+        </p>
         <div class="input-with-btn">
           <input id="gpsLabelInput" class="field-input" style="flex:1;" type="text" placeholder="예: 집, 회사, 판교 사무실" autocomplete="off" />
           <button id="saveGpsCityBtn" type="button" class="ts-button secondary sm">현재 위치 저장</button>
         </div>
+        <div id="gpsPermissionHelp" class="gps-help-box" hidden></div>
       </div>
 
       <div class="panel-head" style="margin-top:1rem; margin-bottom:0.55rem;">
