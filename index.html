@@ -224,32 +224,79 @@
         </div>
       </section>
 
-      <!-- VIEW 2: CLOSET MANAGEMENT -->
+      <!-- VIEW 2: CLOSET MANAGEMENT + WEAR CALENDAR & REPORT -->
       <section id="view-closet" class="view" role="tabpanel" hidden>
         <div class="panel">
           <div class="panel-head">
-            <h2>내 옷장 관리</h2>
+            <div class="closet-head-left">
+              <h2>내 옷장 관리</h2>
+              <div class="seg-group" id="closetSubTabGroup" role="group" aria-label="옷장 보기 전환">
+                <button type="button" class="seg-btn" data-sub="list" aria-pressed="true">옷장 목록</button>
+                <button type="button" class="seg-btn" data-sub="report" aria-pressed="false">착용 캘린더 · 리포트</button>
+              </div>
+            </div>
             <button id="addItemBtn" type="button" class="ts-button sm">새 옷 추가</button>
           </div>
 
-          <div class="closet-controls">
-            <input id="closetSearch" class="field-input" type="search" placeholder="옷 이름, 색상, 스타일 검색" aria-label="옷 검색" />
-            <select id="categoryFilter" class="field-select" aria-label="카테고리 필터">
-              <option value="all">전체 카테고리</option>
-              <option value="outer">아우터</option>
-              <option value="top">상의</option>
-              <option value="bottom">하의</option>
-              <option value="shoes">신발</option>
-              <option value="acc">소품</option>
-            </select>
-            <label class="check-label">
-              <input type="checkbox" id="onlyAvailableChk" />
-              착용 가능만 보기
-            </label>
+          <div id="closetListPane">
+            <div class="closet-controls">
+              <input id="closetSearch" class="field-input" type="search" placeholder="옷 이름, 색상, 스타일 검색" aria-label="옷 검색" />
+              <select id="categoryFilter" class="field-select" aria-label="카테고리 필터">
+                <option value="all">전체 카테고리</option>
+                <option value="outer">아우터</option>
+                <option value="top">상의</option>
+                <option value="bottom">하의</option>
+                <option value="shoes">신발</option>
+                <option value="acc">소품</option>
+              </select>
+              <label class="check-label">
+                <input type="checkbox" id="onlyAvailableChk" />
+                착용 가능만 보기
+              </label>
+            </div>
+
+            <div id="closetReconcile" class="reconcile-line">전체 0벌</div>
+            <div id="closetGrid" class="closet-list"></div>
           </div>
 
-          <div id="closetReconcile" class="reconcile-line">전체 0벌</div>
-          <div id="closetGrid" class="closet-list"></div>
+          <div id="closetReportPane" hidden>
+            <div id="reportSummaryBar" class="report-summary-grid"></div>
+
+            <div class="report-split">
+              <!-- Monthly Wear Calendar -->
+              <div class="calendar-box">
+                <div class="calendar-head">
+                  <button id="calPrevMonthBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.2rem 0.6rem;">◀</button>
+                  <strong id="calMonthLabel" class="cal-month-title">2026년 12월</strong>
+                  <button id="calNextMonthBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.2rem 0.6rem;">▶</button>
+                </div>
+                <div class="cal-weekdays">
+                  <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+                </div>
+                <div id="wearCalendarGrid" class="cal-grid"></div>
+                <div id="calSelectedDetail" class="cal-detail-box" hidden></div>
+              </div>
+
+              <!-- Stats: Most Worn TOP 5 & 30-Day Unworn -->
+              <div class="report-stats-col">
+                <div class="stats-card">
+                  <div class="section-subhead">
+                    <h3>자주 입은 옷 TOP 5</h3>
+                    <span class="section-submeta">전체 착용 기록 기준</span>
+                  </div>
+                  <div id="topWornList" class="stats-list"></div>
+                </div>
+
+                <div class="stats-card">
+                  <div class="section-subhead">
+                    <h3>최근 30일 미착용 옷</h3>
+                    <span id="unwornCountBadge" class="section-submeta">0벌</span>
+                  </div>
+                  <div id="unwornList" class="stats-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

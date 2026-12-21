@@ -95,6 +95,10 @@
   let pinnedFavoriteCombo = null;
   let activeTimelineSlotId = null; // null = live current time; 'morning' | 'noon' | 'evening'
   let lastTimelineSlots = [];
+  let closetSubView = 'list'; // 'list' | 'report'
+  let calViewYear = new Date().getFullYear();
+  let calViewMonth = new Date().getMonth(); // 0..11
+  let selectedCalDate = null;
   let widgetSize = 'medium';
   let widgetTheme = 'auto';
   let linkedFileHandle = null;
@@ -253,7 +257,7 @@
       settings: wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul', tempSensitivity: 0, wearInnerwear: false, strictRainFilter: true },
       favorites: Array.isArray(wardrobe.favorites) ? wardrobe.favorites : [],
       blockedCombos: Array.isArray(wardrobe.blockedCombos) ? wardrobe.blockedCombos : [],
-      history: (wardrobe.history || []).slice(0, 30),
+      history: (wardrobe.history || []).slice(0, 180),
       forecastSnapshots: Providers ? Providers.loadForecastHistory() : {},
       customCities: getSavedCities(),
       items: wardrobe.items.map((it) => {
@@ -536,6 +540,7 @@
     renderHomeView();
     renderCommuteTimeline();
     renderClosetGrid();
+    renderClosetReport();
     renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
     renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
     renderHistory();
@@ -1073,6 +1078,184 @@
     if (Scene) {
       const canvas = el.querySelector('.scene-canvas');
       if (canvas) Scene.mount(canvas, currentWeather, theme);
+    }
+  }
+
+  function switchClosetSubView(sub) {
+    closetSubView = sub === 'report' ? 'report' : 'list';
+    document.querySelectorAll('#closetSubTabGroup .seg-btn').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.sub === closetSubView));
+    });
+    if ($('closetListPane')) $('closetListPane').hidden = closetSubView !== 'list';
+    if ($('closetReportPane')) $('closetReportPane').hidden = closetSubView !== 'report';
+    if (closetSubView === 'report') renderClosetReport();
+  }
+
+  function renderClosetReport() {
+    const summaryEl = $('reportSummaryBar');
+    const calGrid = $('wearCalendarGrid');
+    const monthLbl = $('calMonthLabel');
+    const topEl = $('topWornList');
+    const unwornEl = $('unwornList');
+    if (!calGrid || !topEl || !unwornEl) return;
+
+    const history = Array.isArray(wardrobe.history) ? wardrobe.history : [];
+    const itemsById = new Map(wardrobe.items.map((i) => [i.id, i]));
+    const histByDate = new Map();
+    history.forEach((h) => {
+      if (h && h.date) histByDate.set(h.date, h);
+    });
+
+    // 1. Summary KPIs
+    const monthPrefix = `${calViewYear}-${String(calViewMonth + 1).padStart(2, '0')}-`;
+    const monthCount = history.filter((h) => String(h.date || '').startsWith(monthPrefix)).length;
+
+    const nowMs = Date.now();
+    const wornLast30Ids = new Set();
+    const wearCounts = new Map();
+    history.forEach((h) => {
+      const hMs = Date.parse(h.date || '');
+      const isRecent30 = !Number.isNaN(hMs) && nowMs - hMs <= 30 * 86400000;
+      (h.itemIds || []).forEach((id) => {
+        wearCounts.set(id, (wearCounts.get(id) || 0) + 1);
+        if (isRecent30) wornLast30Ids.add(id);
+      });
+    });
+
+    const activeItems = wardrobe.items.filter((i) => i.available !== false);
+    const unwornItems = activeItems.filter((i) => !wornLast30Ids.has(i.id));
+    const usagePct = activeItems.length > 0 ? Math.round(((activeItems.length - unwornItems.length) / activeItems.length) * 100) : 0;
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="report-kpi">
+          <div class="report-kpi-label">${calViewMonth + 1}월 코디 기록</div>
+          <div class="report-kpi-val">${monthCount}일</div>
+        </div>
+        <div class="report-kpi">
+          <div class="report-kpi-label">최근 30일 옷장 활용률</div>
+          <div class="report-kpi-val">${usagePct}% (${activeItems.length - unwornItems.length}/${activeItems.length}벌)</div>
+        </div>
+        <div class="report-kpi">
+          <div class="report-kpi-label">30일 미착용 옷</div>
+          <div class="report-kpi-val">${unwornItems.length}벌</div>
+        </div>
+      `;
+    }
+
+    // 2. Monthly Calendar
+    if (monthLbl) monthLbl.textContent = `${calViewYear}년 ${calViewMonth + 1}월`;
+    const firstDow = new Date(calViewYear, calViewMonth, 1).getDay();
+    const daysInMonth = new Date(calViewYear, calViewMonth + 1, 0).getDate();
+    const todayStr = Engine.formatDateKey(new Date());
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) cells.push('<div class="cal-cell is-empty"></div>');
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${calViewYear}-${String(calViewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const rec = histByDate.get(dateStr);
+      const isToday = dateStr === todayStr;
+      const isSelected = dateStr === selectedCalDate;
+
+      if (rec) {
+        const repItem = (rec.itemIds || []).map((id) => itemsById.get(id)).find(Boolean);
+        const thumbHtml = repItem ? `<div class="cal-thumb">${Visuals.renderItemVisualHtml(repItem)}</div>` : '';
+        cells.push(`
+          <button type="button" class="cal-cell has-record ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}" data-date="${dateStr}" title="${dateStr}: ${escapeHtml((rec.names || []).join(' + '))}">
+            <span class="cal-day-num">${d}</span>
+            ${thumbHtml}
+            <span class="cal-temp-tiny">${rec.temp !== undefined ? `${rec.temp}°` : ''}</span>
+          </button>
+        `);
+      } else {
+        cells.push(`
+          <div class="cal-cell ${isToday ? 'is-today' : ''}">
+            <span class="cal-day-num">${d}</span>
+          </div>
+        `);
+      }
+    }
+    calGrid.innerHTML = cells.join('');
+
+    // Selected Calendar Day Detail
+    const detailBox = $('calSelectedDetail');
+    if (detailBox) {
+      const selRec = selectedCalDate ? histByDate.get(selectedCalDate) : null;
+      if (selRec) {
+        detailBox.hidden = false;
+        const chips = (selRec.itemIds || [])
+          .map((id, idx) => {
+            const it = itemsById.get(id);
+            const nm = it ? it.name : (selRec.names?.[idx] || '삭제된 옷');
+            return `
+              <span class="cal-detail-chip">
+                ${it ? `<span class="cal-detail-chip-thumb">${Visuals.renderItemVisualHtml(it)}</span>` : ''}
+                ${escapeHtml(nm)}
+              </span>
+            `;
+          })
+          .join('');
+        detailBox.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+            <strong style="font-size:0.84rem;">${selRec.date} 착장 (${selRec.temp ?? '--'}°C · ${escapeHtml(selRec.style || '')})</strong>
+          </div>
+          <div class="cal-detail-thumbs">${chips || `<span style="font-size:0.8rem;">${escapeHtml((selRec.names || []).join(' + '))}</span>`}</div>
+        `;
+      } else {
+        detailBox.hidden = true;
+        detailBox.innerHTML = '';
+      }
+    }
+
+    // 3. Most Worn TOP 5
+    const topRanked = [...wearCounts.entries()]
+      .map(([id, count]) => ({ item: itemsById.get(id), count }))
+      .filter((x) => x.item)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    if (topRanked.length === 0) {
+      topEl.innerHTML = `<div style="font-size:0.8rem; color:var(--ink-muted);">아직 착용 기록이 없습니다. [오늘 코디]에서 [오늘 이 코디 입기]를 누르면 자동 집계됩니다.</div>`;
+    } else {
+      topEl.innerHTML = topRanked
+        .map(({ item, count }, idx) => {
+          const cat = Engine.CATEGORY_META[item.category]?.label || '';
+          return `
+            <div class="stat-row">
+              <div class="stat-thumb">${Visuals.renderItemVisualHtml(item)}</div>
+              <div class="stat-info">
+                <div class="stat-name">${idx + 1}. ${escapeHtml(item.name)}</div>
+                <div class="stat-sub">${cat} · ${item.style} · ${item.minTemp}~${item.maxTemp}°C</div>
+              </div>
+              <span class="stat-count-pill">${count}회</span>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    // 4. Unworn in Last 30 Days
+    if ($('unwornCountBadge')) $('unwornCountBadge').textContent = `${unwornItems.length}벌`;
+    if (unwornItems.length === 0) {
+      unwornEl.innerHTML = `<div style="font-size:0.8rem; color:var(--signal-ok); font-weight:600;">최근 30일 동안 모든 착용 가능 옷을 고루 입으셨습니다!</div>`;
+    } else {
+      unwornEl.innerHTML = unwornItems
+        .slice(0, 15)
+        .map((item) => {
+          const cat = Engine.CATEGORY_META[item.category]?.label || '';
+          return `
+            <div class="stat-row">
+              <div class="stat-thumb">${Visuals.renderItemVisualHtml(item)}</div>
+              <div class="stat-info">
+                <div class="stat-name">${escapeHtml(item.name)}</div>
+                <div class="stat-sub">${cat} · 적정 ${item.minTemp}~${item.maxTemp}°C</div>
+              </div>
+              <button type="button" class="ts-button secondary sm report-edit-btn" data-id="${escapeHtml(item.id)}">수정</button>
+            </div>
+          `;
+        })
+        .join('');
     }
   }
 
@@ -1998,9 +2181,10 @@
         itemIds: items.map((i) => i.id),
         names: items.map((i) => i.name)
       });
-      wardrobe.history = wardrobe.history.slice(0, 30);
+      wardrobe.history = wardrobe.history.slice(0, 180);
       saveWardrobe();
       renderHistory();
+      renderClosetReport();
       showToast('오늘의 착용 코디로 기록했습니다.');
     });
 
@@ -2106,6 +2290,40 @@
       saveWardrobe();
       renderAll();
       showToast('금지된 조합을 모두 해제했습니다.');
+    });
+
+    // Closet sub-tabs & Wear Calendar / Report controls
+    $('closetSubTabGroup')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (btn) switchClosetSubView(btn.dataset.sub);
+    });
+
+    $('calPrevMonthBtn')?.addEventListener('click', () => {
+      calViewMonth--;
+      if (calViewMonth < 0) { calViewMonth = 11; calViewYear--; }
+      selectedCalDate = null;
+      renderClosetReport();
+    });
+
+    $('calNextMonthBtn')?.addEventListener('click', () => {
+      calViewMonth++;
+      if (calViewMonth > 11) { calViewMonth = 0; calViewYear++; }
+      selectedCalDate = null;
+      renderClosetReport();
+    });
+
+    $('wearCalendarGrid')?.addEventListener('click', (e) => {
+      const cell = e.target.closest('.cal-cell.has-record');
+      if (!cell) return;
+      selectedCalDate = selectedCalDate === cell.dataset.date ? null : cell.dataset.date;
+      renderClosetReport();
+    });
+
+    $('unwornList')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.report-edit-btn');
+      if (!btn) return;
+      const item = wardrobe.items.find((i) => i.id === btn.dataset.id);
+      if (item) openItemModal(item, btn);
     });
 
     // Closet controls
