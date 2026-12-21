@@ -59,6 +59,7 @@
           <div class="hero-city-row">
             <span id="scopeCity" class="hero-city">서울</span>
             <span id="heroWeatherBadge" class="hero-pill">--</span>
+            <span id="heroAnomalyPill" class="hero-pill anomaly" hidden>이상 · 갑작스런 비 예보</span>
           </div>
           <div class="hero-temp-row">
             <span id="scopeTemp" class="hero-temp">--°C</span>
@@ -68,6 +69,7 @@
         <div class="hero-right">
           <div id="scopeAir" class="hero-air">US AQI -- · 환경부 --</div>
           <div id="heroWindMeta" class="hero-sub">습도 --% · 풍속 --km/h</div>
+          <div id="heroAstroLine" class="hero-astro">일출 --:-- · 일몰 --:-- · 달 위상 계산 중</div>
         </div>
       </div>
     </section>
@@ -84,6 +86,7 @@
         <label for="scenarioSelect">날씨 조건</label>
         <select id="scenarioSelect" class="field-select">
           <option value="live">실시간 날씨</option>
+          <option value="suddenRain">시뮬레이션: 갑작스런 비 예보 (이상)</option>
           <option value="snow">시뮬레이션: 눈 오는 날 (-2°C)</option>
           <option value="rain">시뮬레이션: 비 오는 날 (85%)</option>
           <option value="thunder">시뮬레이션: 천둥번개·소나기</option>
@@ -127,6 +130,9 @@
               <span id="weatherConditionText" style="font-size:0.82rem; color:var(--ink-muted);">--</span>
             </div>
 
+            <!-- Sudden Rain Forecast Anomaly Alert ("이상") -->
+            <div id="rainAnomalyBanner" class="anomaly-banner" hidden></div>
+
             <div class="evidence-grid">
               <div id="umbrellaBox" class="evidence-box">
                 <div class="evidence-label">우산</div>
@@ -153,6 +159,20 @@
               <span id="compareDeltaText" class="section-submeta">--</span>
             </div>
             <div id="weatherCompareBox" class="api-compare-grid"></div>
+
+            <!-- 5-Day Rain Change Tracker & Anomaly Detection -->
+            <div class="section-subhead" style="margin-top:1.05rem;">
+              <h3>5일 강수 예보 · 이상 감지</h3>
+              <span id="forecastTrackNote" class="section-submeta">이전 예보 대비 급변 추적 중</span>
+            </div>
+            <div id="forecastStrip" class="forecast-strip"></div>
+
+            <!-- Live Sun & Moon Position / Lunar Phase Card -->
+            <div class="section-subhead" style="margin-top:1.05rem;">
+              <h3>해 · 달 실시간 위치 및 위상</h3>
+              <span id="astroSkyPhaseText" class="section-submeta">--</span>
+            </div>
+            <div id="astroCard" class="astro-card"></div>
 
             <div class="panel-head" style="margin-top:1.05rem; margin-bottom:0.65rem;">
               <h2 style="font-size:0.98rem;">아이폰 위젯 반영 (Medium)</h2>
@@ -480,6 +500,7 @@
   <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
 
   <script src="js/outfit-engine.js"></script>
+  <script src="js/astronomy.js"></script>
   <script src="js/weather-providers.js"></script>
   <script src="js/weather-scene.js"></script>
   <script src="js/garment-illustrations.js"></script>

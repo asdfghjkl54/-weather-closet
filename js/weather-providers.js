@@ -11,6 +11,150 @@
   'use strict';
 
   const API_CFG_KEY = 'weather_closet_api_cfg_v1';
+  const FORECAST_HIST_KEY = 'weather_closet_fcst_hist_v1';
+
+  function loadForecastHistory() {
+    try {
+      const raw = localStorage.getItem(FORECAST_HIST_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  function saveForecastHistory(map) {
+    try {
+      // Keep only recent 10 days of records
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 3);
+      const cutoffStr = fmtYmdDashed(cutoff);
+      const cleaned = {};
+      Object.entries(map || {}).forEach(([k, v]) => {
+        if (v && v.date && v.date >= cutoffStr) cleaned[k] = v;
+      });
+      localStorage.setItem(FORECAST_HIST_KEY, JSON.stringify(cleaned));
+      return cleaned;
+    } catch (_) {
+      return map || {};
+    }
+  }
+
+  function fmtYmdDashed(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function mergeExternalForecastHistory(remoteMap) {
+    if (!remoteMap || typeof remoteMap !== 'object') return loadForecastHistory();
+    const local = loadForecastHistory();
+    const merged = { ...local };
+    Object.entries(remoteMap).forEach(([k, rv]) => {
+      if (!rv || !rv.date) return;
+      const lv = merged[k];
+      if (!lv) {
+        merged[k] = { ...rv };
+      } else {
+        // Preserve earliest baseline (lowest seen precip prob) across devices!
+        merged[k] = {
+          date: rv.date,
+          city: rv.city || lv.city,
+          firstSeenAt: lv.firstSeenAt < rv.firstSeenAt ? lv.firstSeenAt : rv.firstSeenAt,
+          firstProb: lv.firstSeenAt <= rv.firstSeenAt ? lv.firstProb : rv.firstProb,
+          firstMm: lv.firstSeenAt <= rv.firstSeenAt ? lv.firstMm : rv.firstMm,
+          minSeenProb: Math.min(lv.minSeenProb ?? 100, rv.minSeenProb ?? 100),
+          minSeenMm: Math.min(lv.minSeenMm ?? 999, rv.minSeenMm ?? 999),
+          lastProb: (lv.lastCheckedAt || '') >= (rv.lastCheckedAt || '') ? lv.lastProb : rv.lastProb,
+          lastMm: (lv.lastCheckedAt || '') >= (rv.lastCheckedAt || '') ? lv.lastMm : rv.lastMm,
+          lastCheckedAt: (lv.lastCheckedAt || '') >= (rv.lastCheckedAt || '') ? lv.lastCheckedAt : rv.lastCheckedAt
+        };
+      }
+    });
+    return saveForecastHistory(merged);
+  }
+
+  function evaluateRainAnomalies(cityName, dailyForecast) {
+    if (!Array.isArray(dailyForecast) || dailyForecast.length === 0) {
+      return { anomalies: [], dailyWithFlags: [] };
+    }
+    const hist = loadForecastHistory();
+    const nowIso = new Date().toISOString();
+    const cityKey = String(cityName || '서울').split(' ')[0];
+    const anomalies = [];
+    const dailyWithFlags = [];
+
+    dailyForecast.forEach((day, idx) => {
+      const key = `${cityKey}|${day.date}`;
+      const prob = Math.round(day.precipProb ?? 0);
+      const mm = Math.round((day.precipMm ?? 0) * 10) / 10;
+      const isRainyNow = prob >= 50 || mm >= 2 || (day.weatherCode >= 51 && prob >= 35);
+      const existing = hist[key];
+
+      let anomaly = null;
+      if (existing) {
+        const baselineProb = Math.min(existing.minSeenProb ?? existing.firstProb ?? prob, existing.firstProb ?? prob);
+        const baselineMm = Math.min(existing.minSeenMm ?? existing.firstMm ?? mm, existing.firstMm ?? mm);
+        const jump = prob - baselineProb;
+        // Sudden rain forecast appeared where previously dry (<30% and <1mm)
+        if (baselineProb < 30 && baselineMm < 1 && isRainyNow && (jump >= 30 || mm >= 2)) {
+          anomaly = {
+            date: day.date,
+            dayIndex: idx,
+            dayLabel: idx === 0 ? '오늘' : idx === 1 ? '내일' : day.date.slice(5),
+            severity: idx <= 1 ? 'bad' : 'warn',
+            prevProb: baselineProb,
+            nowProb: prob,
+            jump,
+            nowMm: mm,
+            firstSeenDate: String(existing.firstSeenAt || '').slice(5, 10),
+            message: `${idx === 0 ? '오늘' : idx === 1 ? '내일' : day.date.slice(5)} 예보에 없던 비/눈 예보가 갑자기 생겼습니다 (이전 ${baselineProb}% → 현재 ${prob}%, +${jump}%p · ${mm}mm)`
+          };
+          anomalies.push(anomaly);
+        }
+        hist[key] = {
+          ...existing,
+          minSeenProb: Math.min(existing.minSeenProb ?? prob, prob),
+          minSeenMm: Math.min(existing.minSeenMm ?? mm, mm),
+          lastProb: prob,
+          lastMm: mm,
+          lastCheckedAt: nowIso
+        };
+      } else {
+        hist[key] = {
+          date: day.date,
+          city: cityKey,
+          firstSeenAt: nowIso,
+          firstProb: prob,
+          firstMm: mm,
+          minSeenProb: prob,
+          minSeenMm: mm,
+          lastProb: prob,
+          lastMm: mm,
+          lastCheckedAt: nowIso
+        };
+      }
+
+      dailyWithFlags.push({
+        ...day,
+        dayLabel: idx === 0 ? '오늘' : idx === 1 ? '내일' : formatShortKorDate(day.date),
+        anomaly
+      });
+    });
+
+    saveForecastHistory(hist);
+    return { anomalies, dailyWithFlags };
+  }
+
+  function formatShortKorDate(dateStr) {
+    try {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const wk = ['일', '월', '화', '수', '목', '금', '토'][dt.getDay()];
+      return `${m}/${d}(${wk})`;
+    } catch (_) {
+      return dateStr;
+    }
+  }
 
   function loadApiConfig() {
     try {
@@ -210,8 +354,8 @@
     const weatherUrl =
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
       `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
-      `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum` +
-      `&timezone=Asia%2FSeoul&forecast_days=1`;
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset` +
+      `&timezone=Asia%2FSeoul&forecast_days=5`;
 
     const airUrl =
       `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}` +
@@ -225,6 +369,15 @@
     const cur = wData.current || {};
     const daily = wData.daily || {};
     const air = (aData && aData.current) || {};
+
+    const dailyForecast = (daily.time || []).map((dateStr, i) => ({
+      date: dateStr,
+      weatherCode: daily.weather_code?.[i] ?? 0,
+      minTemp: Math.round((daily.temperature_2m_min?.[i] ?? 10) * 10) / 10,
+      maxTemp: Math.round((daily.temperature_2m_max?.[i] ?? 18) * 10) / 10,
+      precipProb: daily.precipitation_probability_max?.[i] ?? 0,
+      precipMm: Math.round((daily.precipitation_sum?.[i] ?? 0) * 10) / 10
+    }));
 
     return {
       id: 'openMeteo',
@@ -240,6 +393,9 @@
       humidity: Math.round(cur.relative_humidity_2m ?? 50),
       windSpeed: Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
       windDir: cur.wind_direction_10m ?? null,
+      sunrise: daily.sunrise?.[0] || null,
+      sunset: daily.sunset?.[0] || null,
+      dailyForecast,
       air: {
         usAqi: air.us_aqi ?? calcUsAqiFromPm(air.pm2_5, air.pm10),
         pm10: Math.round((air.pm10 ?? 25) * 10) / 10,
@@ -460,8 +616,17 @@
           ? Math.max(openMeteo.precipProb || 0, primary.precipProb || 0)
           : primary.precipProb || 0;
 
+    const rawDaily = (openMeteo.status === 'ok' && Array.isArray(openMeteo.dailyForecast)) ? openMeteo.dailyForecast : [];
+    // If primary source (e.g., KMA or Yr) reports higher rain prob today than Open-Meteo, reflect it in day 0
+    const dailyForecast = rawDaily.map((d, i) =>
+      i === 0 ? { ...d, precipProb: Math.max(d.precipProb || 0, precipProb || 0), precipMm: Math.max(d.precipMm || 0, primary.precipMm || 0) } : d
+    );
+    const { anomalies, dailyWithFlags } = evaluateRainAnomalies(cityName || '현재 위치', dailyForecast);
+
     return {
       city: cityName || '현재 위치',
+      lat,
+      lon,
       temp: primary.temp,
       feelsLike: primary.feelsLike,
       minTemp: primary.minTemp,
@@ -486,6 +651,8 @@
         avgTemp,
         tempSpread
       },
+      dailyForecast: dailyWithFlags,
+      rainAnomalies: anomalies,
       fetchedAt: new Date().toISOString(),
       isLive: true
     };
@@ -746,6 +913,9 @@
   global.WeatherProviders = {
     loadApiConfig,
     saveApiConfig,
+    loadForecastHistory,
+    mergeExternalForecastHistory,
+    evaluateRainAnomalies,
     latLonToKmaGrid,
     calcUsAqiFromPm,
     formatWindDir,

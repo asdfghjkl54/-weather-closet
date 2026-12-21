@@ -43,6 +43,8 @@
       id: 'rain',
       label: '비 오는 날',
       city: '서울 (시뮬레이션)',
+      lat: 37.5665,
+      lon: 126.9780,
       temp: 13,
       feelsLike: 11,
       minTemp: 10,
@@ -57,6 +59,48 @@
       humidity: 88,
       windSpeed: 14,
       windDir: 140
+    },
+    suddenRain: {
+      id: 'suddenRain',
+      label: '갑작스런 비 예보 (이상)',
+      city: '서울 (시뮬레이션)',
+      lat: 37.5665,
+      lon: 126.9780,
+      temp: 15,
+      feelsLike: 13,
+      minTemp: 11,
+      maxTemp: 17,
+      weatherCode: 61,
+      precipProb: 80,
+      precipMm: 9.2,
+      pm10: 22,
+      pm25: 11,
+      usAqi: 44,
+      dust: 0,
+      humidity: 84,
+      windSpeed: 15,
+      windDir: 210,
+      rainAnomalies: [
+        {
+          date: '오늘',
+          dayIndex: 0,
+          dayLabel: '오늘',
+          severity: 'bad',
+          prevProb: 10,
+          nowProb: 80,
+          jump: 70,
+          nowMm: 9.2,
+          firstSeenDate: '2일 전',
+          message: '오늘 예보에 없던 비 예보가 갑자기 생겼습니다 (이전 10% → 현재 80%, +70%p · 9.2mm)'
+        }
+      ],
+      dailyForecast: [
+        { date: '오늘', dayLabel: '오늘', weatherCode: 61, minTemp: 11, maxTemp: 17, precipProb: 80, precipMm: 9.2, anomaly: { severity: 'bad', prevProb: 10, nowProb: 80, jump: 70 } },
+        { date: '내일', dayLabel: '내일', weatherCode: 2, minTemp: 9, maxTemp: 18, precipProb: 15, precipMm: 0, anomaly: null },
+        { date: '+2일', dayLabel: '+2일', weatherCode: 0, minTemp: 8, maxTemp: 19, precipProb: 5, precipMm: 0, anomaly: null },
+        { date: '+3일', dayLabel: '+3일', weatherCode: 61, minTemp: 10, maxTemp: 16, precipProb: 65, precipMm: 4.5, anomaly: { severity: 'warn', prevProb: 15, nowProb: 65, jump: 50 } },
+        { date: '+4일', dayLabel: '+4일', weatherCode: 1, minTemp: 9, maxTemp: 18, precipProb: 10, precipMm: 0, anomaly: null }
+      ]
     },
     snow: {
       id: 'snow',

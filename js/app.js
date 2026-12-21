@@ -2,6 +2,7 @@
   'use strict';
 
   const Engine = window.WeatherClosetEngine;
+  const Astro = window.WeatherAstronomy;
   const Providers = window.WeatherProviders;
   const Scene = window.WeatherScene;
   const Visuals = window.GarmentVisuals;
@@ -64,6 +65,7 @@
       updatedAt: wardrobe.updatedAt || new Date().toISOString(),
       settings: wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
       history: (wardrobe.history || []).slice(0, 30),
+      forecastSnapshots: Providers ? Providers.loadForecastHistory() : {},
       items: wardrobe.items.map((it) => {
         const copy = { ...it };
         if (!includeBase64Photos) delete copy.photo;
@@ -127,6 +129,9 @@
       const remoteTs = remote?.updatedAt ? Date.parse(remote.updatedAt) || 0 : 0;
 
       if (remote && remote.data && Array.isArray(remote.data.items)) {
+        if (Providers && remote.data.forecastSnapshots) {
+          Providers.mergeExternalForecastHistory(remote.data.forecastSnapshots);
+        }
         const shouldUseRemote =
           remoteTs > localTs ||
           (opts.preferRemoteOnTie && remoteTs >= localTs) ||
@@ -241,7 +246,8 @@
     } catch (err) {
       console.warn('Live weather fallback:', err);
       const fallbackCity = Engine.CITIES[cityKey]?.name || '서울';
-      currentWeather = { ...Engine.SCENARIOS.spring, city: `${fallbackCity} (샘플)`, isLive: false };
+      const cCoords = Engine.CITIES[cityKey] || Engine.CITIES.seoul;
+      currentWeather = { ...Engine.SCENARIOS.spring, city: `${fallbackCity} (샘플)`, lat: cCoords.lat, lon: cCoords.lon, isLive: false };
       $('weatherStatusLine').textContent = '네트워크 조회에 실패해 봄 일교차 샘플 날씨로 표시 중입니다.';
       renderAll();
     }
@@ -296,13 +302,27 @@
   function renderScope() {
     const info = Engine.getWeatherInfo(currentWeather.weatherCode);
     const airEval = Providers ? Providers.evaluateAirAndLifestyle(currentWeather) : null;
+    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lat || 37.5665);
+    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lon || 126.9780);
+    const astro = Astro ? Astro.getAstronomySnapshot(lat, lon, new Date()) : null;
+    const anomalies = Array.isArray(currentWeather.rainAnomalies) ? currentWeather.rainAnomalies : [];
     const rec = currentRecommendation;
+
     $('scopeCity').textContent = currentWeather.city || '서울';
     $('scopeTemp').textContent = `${Math.round(currentWeather.temp)}°C`;
     $('scopeRange').textContent = `체감 ${Math.round(currentWeather.feelsLike)}° · 최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}°`;
     if ($('heroWeatherBadge')) {
       const srcSuffix = currentWeather.primarySourceName ? ` · ${currentWeather.primarySourceName}` : '';
       $('heroWeatherBadge').textContent = `${info.label}${srcSuffix}`;
+    }
+    if ($('heroAnomalyPill')) {
+      if (anomalies.length > 0) {
+        const first = anomalies[0];
+        $('heroAnomalyPill').hidden = false;
+        $('heroAnomalyPill').textContent = `이상 · ${first.dayLabel} 비 예보 급변 (${first.prevProb}%→${first.nowProb}%)`;
+      } else {
+        $('heroAnomalyPill').hidden = true;
+      }
     }
     if (airEval) {
       $('scopeAir').textContent = `US AQI ${airEval.usAqi.value} (${airEval.usAqi.short}) · 환경부 ${airEval.korea.label} · 황사 ${airEval.dust}`;
@@ -314,8 +334,107 @@
       $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
       if ($('heroWindMeta')) $('heroWindMeta').textContent = `습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
     }
+    if (astro && $('heroAstroLine')) {
+      $('heroAstroLine').textContent =
+        `일출 ${astro.sun.sunriseText} · 일몰 ${astro.sun.sunsetText} · ${astro.moon.icon} ${astro.moon.name} ${astro.moon.illumination}%`;
+    }
     if (Scene && $('heroWeatherCanvas')) {
-      Scene.mount($('heroWeatherCanvas'), currentWeather, 'auto');
+      Scene.mount($('heroWeatherCanvas'), { ...currentWeather, lat, lon }, 'auto');
+    }
+  }
+
+  function renderRainAnomalyAndForecast() {
+    const banner = $('rainAnomalyBanner');
+    const strip = $('forecastStrip');
+    const noteEl = $('forecastTrackNote');
+    const anomalies = Array.isArray(currentWeather.rainAnomalies) ? currentWeather.rainAnomalies : [];
+    const daily = Array.isArray(currentWeather.dailyForecast) ? currentWeather.dailyForecast : [];
+
+    if (banner) {
+      if (anomalies.length > 0) {
+        banner.hidden = false;
+        banner.innerHTML = `
+          <div class="anomaly-head">
+            <span class="anomaly-tag">이상</span>
+            <span class="anomaly-title">기존 예보에 없던 비·눈 예보가 갑자기 생겼습니다</span>
+          </div>
+          ${anomalies.map((a) => `<div class="anomaly-item">• ${escapeHtml(a.message)}</div>`).join('')}
+        `;
+      } else {
+        banner.hidden = true;
+        banner.innerHTML = '';
+      }
+    }
+
+    if (noteEl) {
+      noteEl.textContent =
+        anomalies.length > 0
+          ? `급변 이상 ${anomalies.length}건 감지`
+          : daily.length > 0
+            ? '이전 기록 대비 갑작스런 비 이상 없음'
+            : '실시간 날씨 조회 시 5일 예보 자동 추적';
+    }
+
+    if (strip) {
+      if (daily.length === 0) {
+        strip.innerHTML = `<div style="grid-column:1/-1; font-size:0.78rem; color:var(--ink-muted); padding:0.4rem 0;">상단 [실시간 날씨] 또는 [갑작스런 비 예보 (이상)] 시뮬레이션에서 5일 예보 변동을 확인할 수 있습니다.</div>`;
+      } else {
+        strip.innerHTML = daily
+          .slice(0, 5)
+          .map((d) => {
+            const wInfo = Engine.getWeatherInfo(d.weatherCode);
+            const hasAnom = !!d.anomaly;
+            return `
+              <div class="fcst-day ${hasAnom ? 'has-anomaly' : ''}" title="${hasAnom ? `이전 ${d.anomaly.prevProb}% → 현재 ${d.anomaly.nowProb}%` : wInfo.label}">
+                <div class="fcst-label">${escapeHtml(d.dayLabel)}</div>
+                <div style="font-size:0.72rem; color:var(--ink-muted);">${wInfo.label}</div>
+                <div class="fcst-prob">${Math.round(d.precipProb || 0)}%</div>
+                <div class="fcst-temps">${Math.round(d.minTemp)}°/${Math.round(d.maxTemp)}°</div>
+                ${hasAnom ? '<span class="fcst-anomaly-pill">이상</span>' : ''}
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+  }
+
+  function renderAstronomyCard() {
+    const card = $('astroCard');
+    const phaseEl = $('astroSkyPhaseText');
+    if (!card || !Astro) return;
+    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lat || 37.5665);
+    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lon || 126.9780);
+    const a = Astro.getAstronomySnapshot(lat, lon, new Date());
+
+    const skyKor = { dawn: '여명 (일출 무렵)', day: '낮 (태양 하늘 위)', dusk: '노을 (일몰 무렵)', night: '밤하늘' }[a.skyPhase] || '낮';
+    if (phaseEl) phaseEl.textContent = `${skyKor} · 실시간`;
+
+    const sunPct = Math.round(a.sun.daylightProgress * 100);
+    card.innerHTML = `
+      <div class="astro-col">
+        <div class="astro-title">☀️ 태양 위치 · ${a.sun.isUp ? `고도 ${a.sun.altitudeDeg}°` : '지평선 아래'}</div>
+        <div class="astro-val">일출 ${a.sun.sunriseText} · 일몰 ${a.sun.sunsetText}</div>
+        <div class="astro-val">방위 ${Math.round(a.sun.azimuthDeg)}° · 낮 진행 ${sunPct}%</div>
+        <div class="sun-progress-bar"><div class="sun-progress-fill" style="width:${sunPct}%;"></div></div>
+      </div>
+      <div class="astro-col">
+        <div class="astro-moon-row">
+          <canvas id="moonPhaseMiniCanvas" class="moon-mini-canvas" width="76" height="76"></canvas>
+          <div>
+            <div class="astro-title">${a.moon.name} (${a.moon.illumination}%)</div>
+            <div class="astro-val">월령 ${a.moon.ageDays}일 · ${a.moon.isUp ? `고도 ${a.moon.altitudeDeg}°` : '지평선 아래'}</div>
+            <div class="astro-val">방위 ${Math.round(a.moon.azimuthDeg)}° (${a.moon.isWaxing ? '차오르는 중' : '기우는 중'})</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const mc = $('moonPhaseMiniCanvas');
+    if (mc && Scene && Scene.drawMoonWithPhase) {
+      const mctx = mc.getContext('2d');
+      mctx.clearRect(0, 0, 76, 76);
+      Scene.drawMoonWithPhase(mctx, 38, 38, 24, a.moon, false, 1);
     }
   }
 
@@ -452,6 +571,8 @@
     }
 
     renderWeatherComparison();
+    renderRainAnomalyAndForecast();
+    renderAstronomyCard();
 
     $('generalTipText').textContent = `기온 기준 일반 가이드: ${rec.generalTip}`;
 
@@ -1302,4 +1423,12 @@
   } else if (Cloud && Cloud.isConfigured()) {
     syncWithCloud({ silent: true, preferRemoteOnTie: false });
   }
+
+  // Keep real-time Sun & Moon sky coordinates and lunar phase fresh every minute
+  setInterval(() => {
+    if (!document.hidden && currentRecommendation) {
+      renderScope();
+      renderAstronomyCard();
+    }
+  }, 60000);
 })();

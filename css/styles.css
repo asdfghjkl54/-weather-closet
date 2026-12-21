@@ -224,6 +224,19 @@ select:focus-visible {
   backdrop-filter: blur(4px);
 }
 
+.hero-pill.anomaly {
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.hero-astro {
+  font-size: 0.76rem;
+  color: rgba(248, 250, 252, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
 .hero-temp-row {
   display: flex;
   align-items: baseline;
@@ -907,6 +920,168 @@ select:focus-visible {
   padding: 0;
 }
 
+/* Sudden Rain Anomaly Alert Banner ("이상") */
+.anomaly-banner {
+  margin-bottom: 0.85rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--signal-bad-bg);
+  border: 1px solid #f0b4b4;
+  border-left: 4px solid var(--signal-bad);
+  color: var(--ink);
+}
+
+.anomaly-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+}
+
+.anomaly-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.48rem;
+  border-radius: 4px;
+  background: var(--signal-bad);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.anomaly-title {
+  font-size: 0.86rem;
+  font-weight: 680;
+  color: var(--signal-bad);
+}
+
+.anomaly-item {
+  font-size: 0.8rem;
+  color: var(--ink);
+  line-height: 1.42;
+  margin-top: 0.18rem;
+}
+
+/* 5-Day Forecast Strip with Anomaly Pill */
+.forecast-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.fcst-day {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.35rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.18rem;
+  text-align: center;
+  min-width: 0;
+}
+
+.fcst-day.has-anomaly {
+  background: var(--signal-bad-bg);
+  border-color: #f0b4b4;
+}
+
+.fcst-label {
+  font-size: 0.72rem;
+  font-weight: 630;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.fcst-prob {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--indigo);
+  font-variant-numeric: tabular-nums;
+}
+
+.fcst-day.has-anomaly .fcst-prob {
+  color: var(--signal-bad);
+}
+
+.fcst-temps {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.fcst-anomaly-pill {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.05rem 0.32rem;
+  border-radius: 4px;
+  background: var(--signal-bad);
+  color: #ffffff;
+}
+
+/* Live Sun & Moon Card */
+.astro-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.72rem 0.82rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.astro-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.astro-moon-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.moon-mini-canvas {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 50%;
+  background: #132038;
+}
+
+.astro-title {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.astro-val {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.38;
+}
+
+.sun-progress-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-warm);
+  overflow: hidden;
+  margin-top: 0.2rem;
+}
+
+.sun-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #ea580c);
+  border-radius: 999px;
+}
+
 /* PWA Magic Paste Box */
 .magic-paste-box {
   padding: 0.75rem 0.85rem;
@@ -1511,6 +1686,10 @@ select:focus-visible {
   }
 
   .api-compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .astro-card {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -287,6 +287,8 @@ async function fetchWeather() {
 
     const weather = {
       city: loc.name,
+      lat: loc.lat,
+      lon: loc.lon,
       temp: Math.round((cur.temperature_2m ?? 15) * 10) / 10,
       yrTemp,
       feelsLike: Math.round((cur.apparent_temperature ?? cur.temperature_2m ?? 15) * 10) / 10,
@@ -313,6 +315,8 @@ async function fetchWeather() {
     }
     return {
       city: "서울 (오프라인)",
+      lat: FALLBACK_LOCATION.lat,
+      lon: FALLBACK_LOCATION.lon,
       temp: 14,
       yrTemp: null,
       feelsLike: 13,
@@ -900,7 +904,76 @@ function addVisualTile(parent, item, visual, colors, opts) {
   labelT.minimumScaleFactor = 0.8;
 }
 
-function resolveSceneType(weather) {
+function computeAstronomy(lat, lon) {
+  const RAD = Math.PI / 180;
+  const DEG = 180 / Math.PI;
+  const DAY_MS = 86400000;
+  const now = new Date();
+  const d = now.getTime() / DAY_MS - 0.5 + 2440588 - 2451545;
+  const obl = 23.4397 * RAD;
+  const lw = -(lon ?? 126.978) * RAD;
+  const phi = (lat ?? 37.5665) * RAD;
+  const sid = RAD * (280.16 + 360.9856235 * d) - lw;
+
+  // Sun
+  const M = RAD * (357.5291 + 0.98560028 * d);
+  const C = RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M));
+  const L = M + C + RAD * 102.9372 + Math.PI;
+  const sDec = Math.asin(Math.sin(obl) * Math.sin(L));
+  const sRa = Math.atan2(Math.sin(L) * Math.cos(obl), Math.cos(L));
+  const sH = sid - sRa;
+  const sAlt = Math.asin(Math.sin(phi) * Math.sin(sDec) + Math.cos(phi) * Math.cos(sDec) * Math.cos(sH)) * DEG;
+  const sAz = ((Math.atan2(Math.sin(sH), Math.cos(sH) * Math.sin(phi) - Math.tan(sDec) * Math.cos(phi)) + Math.PI) * DEG + 360) % 360;
+
+  // Moon position & synodic phase
+  const mL = RAD * (218.316 + 13.176396 * d);
+  const mM = RAD * (134.963 + 13.064993 * d);
+  const mF = RAD * (93.272 + 13.229350 * d);
+  const ml = mL + RAD * 6.289 * Math.sin(mM);
+  const mb = RAD * 5.128 * Math.sin(mF);
+  const mRa = Math.atan2(Math.sin(ml) * Math.cos(obl) - Math.tan(mb) * Math.sin(obl), Math.cos(ml));
+  const mDec = Math.asin(Math.sin(mb) * Math.cos(obl) + Math.cos(mb) * Math.sin(obl) * Math.sin(ml));
+  const mH = sid - mRa;
+  const mAlt = Math.asin(Math.sin(phi) * Math.sin(mDec) + Math.cos(phi) * Math.cos(mDec) * Math.cos(mH)) * DEG;
+  const mAz = ((Math.atan2(Math.sin(mH), Math.cos(mH) * Math.sin(phi) - Math.tan(mDec) * Math.cos(phi)) + Math.PI) * DEG + 360) % 360;
+
+  const SYNODIC = 29.53058867;
+  const diffDays = (now.getTime() - Date.UTC(2000, 0, 6, 18, 14, 0)) / DAY_MS;
+  const phase = (((diffDays % SYNODIC) + SYNODIC) % SYNODIC) / SYNODIC;
+
+  let skyPhase = "night";
+  if (sAlt > 8) skyPhase = "day";
+  else if (sAlt >= -5) skyPhase = sAz < 180 ? "dawn" : "dusk";
+
+  const toXY = (az, alt) => ({
+    x: Math.max(0.08, Math.min(0.92, (az - 60) / 240)),
+    y: 0.8 - Math.max(0, Math.min(1, alt / 72)) * 0.62
+  });
+
+  return {
+    skyPhase,
+    sun: { isUp: sAlt > -1, alt: sAlt, ...toXY(sAz, Math.max(0, sAlt)) },
+    moon: { isUp: mAlt > -2, alt: mAlt, phase, ...toXY(mAz, Math.max(0, mAlt)) }
+  };
+}
+
+function detectTodayRainAnomaly(wardrobe, weather) {
+  const snaps = wardrobe && wardrobe.forecastSnapshots;
+  if (!snaps || typeof snaps !== "object") return null;
+  const todayStr = formatDateKey(new Date());
+  const cityKey = String(weather.city || "서울").split(" ")[0];
+  const rec = snaps[`${cityKey}|${todayStr}`] || Object.values(snaps).find((v) => v && v.date === todayStr);
+  if (!rec) return null;
+  const baseProb = Math.min(rec.minSeenProb ?? rec.firstProb ?? 100, rec.firstProb ?? 100);
+  const nowProb = Math.round(weather.precipProb ?? 0);
+  const nowMm = Math.round((weather.precipMm ?? 0) * 10) / 10;
+  if (baseProb < 30 && (nowProb >= 50 || nowMm >= 2) && (nowProb - baseProb >= 30 || nowMm >= 2)) {
+    return { prevProb: baseProb, nowProb, jump: nowProb - baseProb };
+  }
+  return null;
+}
+
+function resolveSceneType(weather, astro) {
   const code = Number(weather.weatherCode ?? 0);
   const dust = Number(weather.dust ?? 0);
   const pm10 = Number(weather.pm10 ?? 0);
@@ -910,8 +983,9 @@ function resolveSceneType(weather) {
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
   if (dust >= 60 || pm10 >= 145 || aqi >= 150) return "dust";
   if (code === 3 || code === 45 || code === 48) return "cloudy";
-  const hr = new Date().getHours();
-  if (hr < 6 || hr >= 19) return "clear-night";
+  if (astro && astro.skyPhase === "night") return "clear-night";
+  if (astro && astro.skyPhase === "dawn") return "dawn";
+  if (astro && astro.skyPhase === "dusk") return "dusk";
   return "sunny";
 }
 
@@ -930,8 +1004,10 @@ function lerpHex(hexA, hexB, t) {
 function drawWeatherBackground(weather, sizeName, themeParam) {
   const dims = sizeName === "small" ? [340, 340] : sizeName === "large" ? [720, 740] : [720, 340];
   const [W, H] = dims;
-  const scene = resolveSceneType(weather);
+  const astro = computeAstronomy(weather.lat, weather.lon);
+  const scene = resolveSceneType(weather, astro);
   const isLight = themeParam === "light";
+  const isNight = astro.skyPhase === "night";
 
   const skyPairs = isLight
     ? {
@@ -941,6 +1017,8 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
         dust: ["#efe3ce", "#d9c5a0"],
         cloudy: ["#e6ecf2", "#cfd9e3"],
         "clear-night": ["#dce4f2", "#c0cde3"],
+        dawn: ["#f6dfd2", "#d7e2f2"],
+        dusk: ["#eed8cf", "#c6d1e8"],
         sunny: ["#e3f0fb", "#c5dff4"]
       }
     : themeParam === "dark"
@@ -951,15 +1029,19 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
           dust: ["#292219", "#3d3222"],
           cloudy: ["#171e29", "#273242"],
           "clear-night": ["#0b1324", "#182642"],
+          dawn: ["#1d243b", "#4d3230"],
+          dusk: ["#191f38", "#4a2b34"],
           sunny: ["#132338", "#1e3857"]
         }
       : {
           thunder: ["#141b29", "#273144"],
-          rain: ["#233244", "#374a5f"],
-          snow: ["#3b506b", "#5d7491"],
-          dust: ["#6e593d", "#927954"],
-          cloudy: ["#3f5368", "#5c7288"],
+          rain: isNight ? ["#131d2b", "#233346"] : ["#233244", "#374a5f"],
+          snow: isNight ? ["#1e2d42", "#354b66"] : ["#3b506b", "#5d7491"],
+          dust: isNight ? ["#3b3022", "#594833"] : ["#6e593d", "#927954"],
+          cloudy: isNight ? ["#192536", "#2c3d52"] : ["#3f5368", "#5c7288"],
           "clear-night": ["#0f1c36", "#1e345c"],
+          dawn: ["#344a72", "#c87e58"],
+          dusk: ["#24335e", "#b9644d"],
           sunny: ["#25639a", "#4b8bc4"]
         };
 
@@ -977,7 +1059,6 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
     dc.fillRect(new Rect(0, Math.floor((H * i) / bands), W, bandH));
   }
 
-  // Deterministic pseudo-random generator for crisp consistent artwork
   let seed = (Math.round((weather.temp || 0) * 10) + (weather.weatherCode || 0) * 31 + W) >>> 0;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -991,31 +1072,54 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
     dc.fillEllipse(new Rect(cx + rw * 0.15, cy - rh * 0.7, rw * 1.25, rh * 1.45));
   };
 
-  if (scene === "sunny") {
-    const sx = W * 0.84;
-    const sy = H * 0.2;
-    const sunCol = isLight ? "#f59e0b" : "#fef08a";
-    for (const [r, a] of [[150, 0.12], [100, 0.18], [58, 0.28], [28, 0.45]]) {
+  // Draw real-time Sun at actual sky coordinates when above horizon
+  const isHeavy = scene === "thunder" || scene === "rain" || scene === "snow";
+  if (astro.sun.isUp && !isHeavy) {
+    const sx = astro.sun.x * W;
+    const sy = astro.sun.y * H;
+    const isWarm = scene === "dawn" || scene === "dusk";
+    const sunCol = isLight ? "#f59e0b" : isWarm ? "#fdba74" : "#fef08a";
+    for (const [r, a] of [[145, 0.12], [95, 0.18], [54, 0.28], [24, 0.5]]) {
       dc.setFillColor(new Color(sunCol, a));
       dc.fillEllipse(new Rect(sx - r, sy - r, r * 2, r * 2));
     }
-    const cCol = new Color("#ffffff", isLight ? 0.5 : 0.16);
-    drawCloud(W * 0.22, H * 0.22, 72, 26, cCol);
-    drawCloud(W * 0.62, H * 0.34, 88, 28, new Color("#ffffff", isLight ? 0.4 : 0.12));
-  } else if (scene === "clear-night") {
-    const sx = W * 0.84;
-    const sy = H * 0.22;
-    dc.setFillColor(new Color("#e2e8f0", 0.14));
-    dc.fillEllipse(new Rect(sx - 56, sy - 56, 112, 112));
-    dc.setFillColor(new Color("#f8fafc", isLight ? 0.45 : 0.88));
-    dc.fillEllipse(new Rect(sx - 20, sy - 20, 40, 40));
-    dc.setFillColor(new Color(topHex));
-    dc.fillEllipse(new Rect(sx - 11, sy - 24, 36, 36));
-    for (let i = 0; i < 42; i++) {
+  }
+
+  // Draw real-time Moon with true lunar phase at actual sky coordinates
+  if (astro.moon.isUp || scene === "clear-night") {
+    const mx = astro.moon.isUp ? astro.moon.x * W : W * 0.84;
+    const my = astro.moon.isUp ? astro.moon.y * H : H * 0.22;
+    const mr = sizeName === "small" ? 20 : 26;
+    const mAlpha = isNight ? (isHeavy ? 0.45 : 0.92) : 0.35;
+    dc.setFillColor(new Color("#e2e8f0", 0.14 * mAlpha));
+    dc.fillEllipse(new Rect(mx - mr * 2.2, my - mr * 2.2, mr * 4.4, mr * 4.4));
+    // Moon base disc & lit/shadow phase shift
+    dc.setFillColor(new Color(isLight ? "#475569" : "#f8fafc", mAlpha));
+    dc.fillEllipse(new Rect(mx - mr, my - mr, mr * 2, mr * 2));
+    // Approximate shadow disc offset from phase (0=new, 0.5=full)
+    const p = astro.moon.phase;
+    const distFromFull = Math.abs(p - 0.5) * 2; // 0 at full, 1 at new
+    if (distFromFull > 0.08) {
+      const shiftDir = p < 0.5 ? -1 : 1; // waxing: shadow on left; waning: shadow on right
+      const offset = (1 - distFromFull) * mr * 1.9;
+      dc.setFillColor(new Color(topHex, isNight ? 0.92 : 0.6));
+      dc.fillEllipse(new Rect(mx - mr + shiftDir * offset, my - mr, mr * 2, mr * 2));
+    }
+  }
+
+  if (isNight && scene !== "thunder") {
+    const sc = scene === "clear-night" ? 42 : 18;
+    for (let i = 0; i < sc; i++) {
       const r = 1.5 + rand() * 3;
       dc.setFillColor(new Color(isLight ? "#334155" : "#f8fafc", 0.25 + rand() * 0.65));
       dc.fillEllipse(new Rect(rand() * W, rand() * H * 0.75, r, r));
     }
+  }
+
+  if (scene === "sunny" || scene === "dawn" || scene === "dusk") {
+    const cCol = new Color("#ffffff", isLight ? 0.5 : 0.16);
+    drawCloud(W * 0.22, H * 0.22, 72, 26, cCol);
+    drawCloud(W * 0.62, H * 0.34, 88, 28, new Color("#ffffff", isLight ? 0.4 : 0.12));
   } else if (scene === "cloudy") {
     for (let i = 0; i < 6; i++) {
       drawCloud(
@@ -1096,11 +1200,12 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
   return dc.getImage();
 }
 
-async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
+async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardrobe) {
   const info = getWeatherInfo(weather.weatherCode);
   const colors = getThemeColors(themeParam, info.theme);
   const combo = rec.combos[comboIndex] || null;
   const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean) : [];
+  const rainAnom = detectTodayRainAnomaly(wardrobe, weather);
 
   const maxVisible = sizeName === "small" ? 2 : 4;
   const visibleItems = items.slice(0, maxVisible);
@@ -1175,7 +1280,8 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
     const right = header.addStack();
     right.layoutVertically();
     right.spacing = 3;
-    addPill(right, `${rec.umbrella.icon} ${rec.umbrella.short}`, colors, 9.5);
+    const umbText = rainAnom ? `⚠️ 이상·비 ${rainAnom.nowProb}%` : `${rec.umbrella.icon} ${rec.umbrella.short}`;
+    addPill(right, umbText, colors, 9.5);
     addPill(right, `${rec.mask.icon} ${rec.mask.short}`, colors, 9.5);
 
     w.addSpacer(7);
@@ -1226,7 +1332,8 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
   const right = header.addStack();
   right.layoutVertically();
   right.spacing = 4;
-  addPill(right, `${rec.umbrella.icon} ${rec.umbrella.title}`, colors, 10);
+  const umbLarge = rainAnom ? `⚠️ 이상: 비 급변 (${rainAnom.prevProb}%→${rainAnom.nowProb}%)` : `${rec.umbrella.icon} ${rec.umbrella.title}`;
+  addPill(right, umbLarge, colors, 10);
   addPill(right, `${rec.mask.icon} ${rec.mask.title}`, colors, 10);
 
   w.addSpacer(10);
@@ -1329,10 +1436,10 @@ async function runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg) 
         idx = 0;
       }
     } else if (choice === 3) {
-      const w = await buildWidget(weather, rec, idx, "medium", themeParam);
+      const w = await buildWidget(weather, rec, idx, "medium", themeParam, wardrobe);
       await w.presentMedium();
     } else if (choice === 4) {
-      const w = await buildWidget(weather, rec, idx, "large", themeParam);
+      const w = await buildWidget(weather, rec, idx, "large", themeParam, wardrobe);
       await w.presentLarge();
     } else if (choice === 5 && cloudCfg) {
       const fresh = await fetchCloudWardrobe(cloudCfg);
@@ -1360,7 +1467,7 @@ async function main() {
 
   if (config.runsInWidget) {
     const sizeName = config.widgetFamily || "medium";
-    const widget = await buildWidget(weather, rec, 0, sizeName, themeParam);
+    const widget = await buildWidget(weather, rec, 0, sizeName, themeParam, wardrobe);
     Script.setWidget(widget);
   } else {
     await runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg);
