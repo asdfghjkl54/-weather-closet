@@ -1,0 +1,1139 @@
+// Variables used by Scriptable.
+// These must be at the very top of the file. Do not edit.
+// icon-color: blue; icon-glyph: tshirt;
+
+/* ============================================================================
+ * 오늘의 옷장 · 날씨 연동 비주얼 코디 위젯 (iOS Scriptable)
+ * - Open-Meteo 무료 API (날씨 + 강수 + 미세먼지 PM10/PM2.5, API 키 불필요)
+ * - Supabase 3기기 실시간 동기화 지원 (wardrobe-cloud.json 또는 아래 상수 설정)
+ *   → 클라우드 미설정 시 iCloud Drive/Scriptable/wardrobe.json 자동 폴백
+ * - 하이브리드 비주얼 코디 카드:
+ *   → 실물 사진(photoUrl)이 있으면 캐시 후 실물 사진 표시
+ *   → 사진이 없으면 DrawContext 2D 그래픽으로 옷 종류·색상 자동 일러스트 렌더링
+ * - Small / Medium / Large 위젯 지원
+ * - Widget Parameter 예시: "auto" | "dark" | "light" | "auto,work" | "dark,casual"
+ * ============================================================================ */
+
+// (선택) wardrobe-cloud.json 파일 대신 여기에 직접 입력해도 됩니다.
+const INLINE_CLOUD_CONFIG = {
+  supabaseUrl: "",
+  supabaseAnonKey: "",
+  syncKey: ""
+};
+
+const CLOUD_CONFIG_FILENAME = "wardrobe-cloud.json";
+const WARDROBE_FILENAME = "wardrobe.json";
+const WEATHER_CACHE_FILENAME = "weather-closet-cache.json";
+const FALLBACK_LOCATION = { name: "서울", lat: 37.5665, lon: 126.9780 };
+
+const COLOR_META = {
+  black: { label: "블랙", hex: "#1e293b", neutral: true },
+  white: { label: "화이트", hex: "#f8fafc", neutral: true },
+  cream: { label: "아이보리", hex: "#f5f0e1", neutral: true },
+  gray: { label: "그레이", hex: "#94a3b8", neutral: true },
+  charcoal: { label: "차콜", hex: "#374151", neutral: true },
+  beige: { label: "베이지", hex: "#d6c3a5", neutral: true },
+  navy: { label: "네이비", hex: "#1e3a5f", neutral: true },
+  brown: { label: "브라운", hex: "#7c4a2d", neutral: false },
+  khaki: { label: "카키", hex: "#6b705c", neutral: false },
+  denim: { label: "데님", hex: "#4b6cb7", neutral: false },
+  blue: { label: "블루", hex: "#3b82f6", neutral: false },
+  olive: { label: "올리브", hex: "#556b2f", neutral: false },
+  burgundy: { label: "버건디", hex: "#7f1d1d", neutral: false },
+  green: { label: "그린", hex: "#15803d", neutral: false },
+  pink: { label: "핑크", hex: "#f472b6", neutral: false }
+};
+
+const CATEGORY_LABEL = {
+  outer: "아우터",
+  top: "상의",
+  bottom: "하의",
+  shoes: "신발",
+  acc: "소품"
+};
+
+const DEFAULT_WARDROBE = {
+  version: 1,
+  settings: { mode: "auto", avoidYesterday: true },
+  history: [],
+  items: [
+    { id: "outer-1", name: "블랙 롱패딩", category: "outer", minTemp: -20, maxTemp: 3, rainOk: true, color: "black", style: "만능", available: true },
+    { id: "outer-2", name: "네이비 울코트", category: "outer", minTemp: -2, maxTemp: 9, rainOk: false, color: "navy", style: "출근", available: true },
+    { id: "outer-4", name: "베이지 트렌치코트", category: "outer", minTemp: 10, maxTemp: 18, rainOk: true, color: "beige", style: "출근", available: true },
+    { id: "outer-5", name: "카키 방수 바람막이", category: "outer", minTemp: 11, maxTemp: 21, rainOk: true, color: "khaki", style: "캐주얼", available: true },
+    { id: "top-1", name: "아이보리 캐시미어 니트", category: "top", minTemp: -15, maxTemp: 12, rainOk: true, color: "cream", style: "출근", available: true },
+    { id: "top-4", name: "화이트 옥스포드 셔츠", category: "top", minTemp: 8, maxTemp: 24, rainOk: true, color: "white", style: "출근", available: true },
+    { id: "top-7", name: "화이트 코튼 반팔티", category: "top", minTemp: 22, maxTemp: 40, rainOk: true, color: "white", style: "만능", available: true },
+    { id: "bottom-1", name: "차콜 울 슬랙스", category: "bottom", minTemp: -15, maxTemp: 14, rainOk: true, color: "charcoal", style: "출근", available: true },
+    { id: "bottom-2", name: "블랙 슬랙스", category: "bottom", minTemp: 5, maxTemp: 26, rainOk: true, color: "black", style: "출근", available: true },
+    { id: "bottom-3", name: "중청 스트레이트 데님", category: "bottom", minTemp: -10, maxTemp: 24, rainOk: true, color: "denim", style: "캐주얼", available: true },
+    { id: "bottom-5", name: "네이비 린넨 팬츠", category: "bottom", minTemp: 22, maxTemp: 40, rainOk: true, color: "navy", style: "출근", available: true },
+    { id: "shoes-1", name: "블랙 레더 더비슈즈", category: "shoes", minTemp: -15, maxTemp: 26, rainOk: false, color: "black", style: "출근", available: true },
+    { id: "shoes-2", name: "고어텍스 블랙 스니커즈", category: "shoes", minTemp: -15, maxTemp: 35, rainOk: true, color: "black", style: "만능", available: true }
+  ]
+};
+
+// -------------------- Cloud & File I/O --------------------
+
+function getWardrobeFM() {
+  try {
+    return FileManager.iCloud();
+  } catch (_) {
+    return FileManager.local();
+  }
+}
+
+async function loadCloudConfig() {
+  if (INLINE_CLOUD_CONFIG.supabaseUrl && INLINE_CLOUD_CONFIG.supabaseAnonKey && INLINE_CLOUD_CONFIG.syncKey) {
+    return {
+      url: INLINE_CLOUD_CONFIG.supabaseUrl.replace(/\/+$/, ""),
+      anonKey: INLINE_CLOUD_CONFIG.supabaseAnonKey.trim(),
+      syncKey: INLINE_CLOUD_CONFIG.syncKey.trim()
+    };
+  }
+  const fm = getWardrobeFM();
+  const path = fm.joinPath(fm.documentsDirectory(), CLOUD_CONFIG_FILENAME);
+  try {
+    if (fm.fileExists(path)) {
+      if (fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
+        await fm.downloadFileFromiCloud(path);
+      }
+      const parsed = JSON.parse(fm.readString(path));
+      if (parsed && parsed.supabaseUrl && parsed.supabaseAnonKey && parsed.syncKey) {
+        return {
+          url: String(parsed.supabaseUrl).replace(/\/+$/, ""),
+          anonKey: String(parsed.supabaseAnonKey).trim(),
+          syncKey: String(parsed.syncKey).trim()
+        };
+      }
+    }
+  } catch (e) {
+    console.log("Cloud config load error: " + e);
+  }
+  return null;
+}
+
+async function fetchCloudWardrobe(cfg) {
+  if (!cfg) return null;
+  try {
+    const req = new Request(`${cfg.url}/rest/v1/rpc/get_wardrobe`);
+    req.method = "POST";
+    req.timeoutInterval = 8;
+    req.headers = {
+      apikey: cfg.anonKey,
+      Authorization: `Bearer ${cfg.anonKey}`,
+      "Content-Type": "application/json"
+    };
+    req.body = JSON.stringify({ p_sync_key: cfg.syncKey });
+    const rows = await req.loadJSON();
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (row && row.data && Array.isArray(row.data.items)) {
+      row.data.updatedAt = row.updated_at || row.data.updatedAt || new Date().toISOString();
+      return row.data;
+    }
+  } catch (e) {
+    console.log("Cloud pull failed (using local cache): " + e);
+  }
+  return null;
+}
+
+async function pushCloudWardrobe(cfg, data) {
+  if (!cfg) return false;
+  try {
+    const req = new Request(`${cfg.url}/rest/v1/rpc/upsert_wardrobe`);
+    req.method = "POST";
+    req.timeoutInterval = 8;
+    req.headers = {
+      apikey: cfg.anonKey,
+      Authorization: `Bearer ${cfg.anonKey}`,
+      "Content-Type": "application/json"
+    };
+    req.body = JSON.stringify({ p_sync_key: cfg.syncKey, p_data: data });
+    await req.loadJSON();
+    return true;
+  } catch (e) {
+    console.log("Cloud push failed: " + e);
+    return false;
+  }
+}
+
+async function loadLocalWardrobe() {
+  const fm = getWardrobeFM();
+  const path = fm.joinPath(fm.documentsDirectory(), WARDROBE_FILENAME);
+  try {
+    if (fm.fileExists(path)) {
+      if (fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
+        await fm.downloadFileFromiCloud(path);
+      }
+      const parsed = JSON.parse(fm.readString(path));
+      if (parsed && Array.isArray(parsed.items)) return parsed;
+    }
+  } catch (e) {
+    console.log("Local wardrobe load error: " + e);
+  }
+  return null;
+}
+
+function saveLocalWardrobe(data) {
+  const fm = getWardrobeFM();
+  const path = fm.joinPath(fm.documentsDirectory(), WARDROBE_FILENAME);
+  data.updatedAt = data.updatedAt || new Date().toISOString();
+  try {
+    fm.writeString(path, JSON.stringify(data, null, 2));
+  } catch (e) {
+    console.log("Local wardrobe save error: " + e);
+  }
+}
+
+async function loadWardrobe(cloudCfg) {
+  const [cloudData, localData] = await Promise.all([
+    fetchCloudWardrobe(cloudCfg),
+    loadLocalWardrobe()
+  ]);
+
+  if (cloudData) {
+    saveLocalWardrobe(cloudData);
+    return cloudData;
+  }
+  if (localData) return localData;
+  return JSON.parse(JSON.stringify(DEFAULT_WARDROBE));
+}
+
+async function saveWardrobe(data, cloudCfg) {
+  data.updatedAt = new Date().toISOString();
+  saveLocalWardrobe(data);
+  if (cloudCfg) {
+    await pushCloudWardrobe(cloudCfg, data);
+  }
+}
+
+function loadWeatherCache() {
+  const fm = FileManager.local();
+  const path = fm.joinPath(fm.cacheDirectory(), WEATHER_CACHE_FILENAME);
+  try {
+    if (fm.fileExists(path)) return JSON.parse(fm.readString(path));
+  } catch (_) {}
+  return null;
+}
+
+function saveWeatherCache(weather) {
+  const fm = FileManager.local();
+  const path = fm.joinPath(fm.cacheDirectory(), WEATHER_CACHE_FILENAME);
+  try {
+    fm.writeString(path, JSON.stringify(weather));
+  } catch (_) {}
+}
+
+// -------------------- Location & Weather --------------------
+
+async function resolveLocation() {
+  try {
+    Location.setAccuracyToThreeKilometers();
+    const loc = await Location.current();
+    let cityName = "현재 위치";
+    try {
+      const geo = await Location.reverseGeocode(loc.latitude, loc.longitude);
+      if (geo && geo[0]) {
+        cityName = geo[0].locality || geo[0].subAdministrativeArea || geo[0].administrativeArea || "현재 위치";
+      }
+    } catch (_) {}
+    return { name: cityName, lat: loc.latitude, lon: loc.longitude };
+  } catch (_) {
+    return FALLBACK_LOCATION;
+  }
+}
+
+async function fetchWeather() {
+  const loc = await resolveLocation();
+  const weatherUrl =
+    `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum` +
+    `&timezone=Asia%2FSeoul&forecast_days=1`;
+
+  const airUrl =
+    `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${loc.lat}&longitude=${loc.lon}` +
+    `&current=pm10,pm2_5&timezone=Asia%2FSeoul`;
+
+  try {
+    const wReq = new Request(weatherUrl);
+    wReq.timeoutInterval = 10;
+    const wData = await wReq.loadJSON();
+
+    let aData = null;
+    try {
+      const aReq = new Request(airUrl);
+      aReq.timeoutInterval = 8;
+      aData = await aReq.loadJSON();
+    } catch (_) {}
+
+    const cur = wData.current || {};
+    const daily = wData.daily || {};
+    const air = (aData && aData.current) || {};
+
+    const weather = {
+      city: loc.name,
+      temp: Math.round((cur.temperature_2m ?? 15) * 10) / 10,
+      feelsLike: Math.round((cur.apparent_temperature ?? cur.temperature_2m ?? 15) * 10) / 10,
+      minTemp: Math.round((daily.temperature_2m_min?.[0] ?? (cur.temperature_2m - 4)) * 10) / 10,
+      maxTemp: Math.round((daily.temperature_2m_max?.[0] ?? (cur.temperature_2m + 4)) * 10) / 10,
+      weatherCode: cur.weather_code ?? 0,
+      precipProb: daily.precipitation_probability_max?.[0] ?? 0,
+      precipMm: daily.precipitation_sum?.[0] ?? cur.precipitation ?? 0,
+      pm10: air.pm10 ?? 25,
+      pm25: air.pm2_5 ?? 12,
+      fetchedAt: new Date().toISOString()
+    };
+    saveWeatherCache(weather);
+    return weather;
+  } catch (e) {
+    const cached = loadWeatherCache();
+    if (cached) {
+      cached.city = `${cached.city} (캐시)`;
+      return cached;
+    }
+    return {
+      city: "서울 (오프라인)",
+      temp: 14,
+      feelsLike: 13,
+      minTemp: 8,
+      maxTemp: 18,
+      weatherCode: 1,
+      precipProb: 15,
+      precipMm: 0,
+      pm10: 30,
+      pm25: 15
+    };
+  }
+}
+
+// -------------------- Weather & Outfit Rule Engine --------------------
+
+function getWeatherInfo(code) {
+  if (code === 0) return { label: "맑음", icon: "☀️", theme: "sunny" };
+  if (code <= 2) return { label: "구름 조금", icon: "⛅", theme: "sunny" };
+  if (code === 3) return { label: "흐림", icon: "☁️", theme: "cloudy" };
+  if (code === 45 || code === 48) return { label: "안개", icon: "🌫️", theme: "cloudy" };
+  if (code >= 51 && code <= 67) return { label: "비", icon: "🌧️", theme: "rain" };
+  if (code >= 71 && code <= 77) return { label: "눈", icon: "❄️", theme: "snow" };
+  if (code >= 80 && code <= 82) return { label: "소나기", icon: "🌦️", theme: "rain" };
+  if (code >= 85 && code <= 86) return { label: "눈보라", icon: "🌨️", theme: "snow" };
+  if (code >= 95) return { label: "천둥번개", icon: "⛈️", theme: "rain" };
+  return { label: "흐림", icon: "☁️", theme: "cloudy" };
+}
+
+function judgeUmbrella(w) {
+  const prob = w.precipProb || 0;
+  const mm = w.precipMm || 0;
+  if (prob >= 60 || mm >= 2 || w.weatherCode >= 51) {
+    return { needed: true, level: "high", title: "우산 필수", short: "우산 챙김", icon: "☂️" };
+  }
+  if (prob >= 30 || mm > 0) {
+    return { needed: true, level: "medium", title: "접이식 우산", short: "작은 우산", icon: "🌂" };
+  }
+  return { needed: false, level: "low", title: "우산 불필요", short: "우산 없음", icon: "☀️" };
+}
+
+function judgeMask(w) {
+  const pm10 = w.pm10 ?? 25;
+  const pm25 = w.pm25 ?? 12;
+  const g10 = pm10 > 150 ? 4 : pm10 > 80 ? 3 : pm10 > 30 ? 2 : 1;
+  const g25 = pm25 > 75 ? 4 : pm25 > 35 ? 3 : pm25 > 15 ? 2 : 1;
+  const grade = Math.max(g10, g25);
+
+  if (grade === 4) return { needed: true, gradeText: "매우나쁨", title: "KF94 필수", short: "KF94 필수", icon: "😷" };
+  if (grade === 3) return { needed: true, gradeText: "나쁨", title: "마스크 권장", short: "마스크 권장", icon: "😷" };
+  if (grade === 2) return { needed: false, gradeText: "보통", title: "마스크 선택", short: "미세 보통", icon: "🙂" };
+  return { needed: false, gradeText: "좋음", title: "공기 좋음", short: "공기 좋음", icon: "🌿" };
+}
+
+function formatDateKey(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getTargetStyle(mode) {
+  if (mode === "work" || mode === "출근") return "출근";
+  if (mode === "casual" || mode === "캐주얼") return "캐주얼";
+  const day = new Date().getDay();
+  return (day === 0 || day === 6) ? "캐주얼" : "출근";
+}
+
+function getYesterdayIds(history) {
+  const ids = new Set();
+  if (!Array.isArray(history)) return ids;
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  const yKey = formatDateKey(y);
+  for (const h of history) {
+    if (h.date === yKey && Array.isArray(h.itemIds)) {
+      for (const id of h.itemIds) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+function scoreItem(item, weather, targetStyle, isRainy, yesterdayIds) {
+  if (!item || item.available === false) return -9999;
+  const effTemp = weather.feelsLike ?? weather.temp;
+  let score = 50;
+
+  if (effTemp >= item.minTemp && effTemp <= item.maxTemp) {
+    const center = (item.minTemp + item.maxTemp) / 2;
+    const halfSpan = Math.max(1, (item.maxTemp - item.minTemp) / 2);
+    score += 30 + (1 - Math.min(1, Math.abs(effTemp - center) / halfSpan)) * 15;
+  } else {
+    const dist = effTemp < item.minTemp ? item.minTemp - effTemp : effTemp - item.maxTemp;
+    if (dist > 7) return -500 - dist * 10;
+    score -= dist * 14;
+  }
+
+  if (isRainy) score += item.rainOk ? 16 : -32;
+
+  if (item.style === targetStyle) score += 18;
+  else if (item.style === "만능") score += 12;
+  else if (targetStyle === "출근" && item.style === "포멀") score += 14;
+  else if (targetStyle === "캐주얼" && item.style === "운동") score += 8;
+  else score -= 8;
+
+  if (yesterdayIds.has(item.id)) score -= 22;
+  return score;
+}
+
+function scoreColorHarmony(items) {
+  const colors = items.filter(Boolean).map((i) => i.color || "black");
+  if (colors.length <= 1) return 10;
+  const nonNeutral = new Set();
+  for (const c of colors) {
+    if (COLOR_META[c] && !COLOR_META[c].neutral) nonNeutral.add(c);
+  }
+  let score = nonNeutral.size <= 1 ? 14 : nonNeutral.size === 2 ? 4 : -12;
+  const uniq = new Set(colors);
+  if (uniq.size >= 2 && uniq.size <= 3) score += 8;
+  const has = (c) => colors.includes(c);
+  if ((has("navy") && has("beige")) || (has("navy") && has("white")) || (has("navy") && has("cream"))) score += 6;
+  if ((has("charcoal") && has("cream")) || (has("black") && has("white")) || (has("beige") && has("white"))) score += 6;
+  return score;
+}
+
+function recommendOutfits(wardrobe, weather, modeOverride) {
+  const settings = wardrobe.settings || {};
+  const targetStyle = getTargetStyle(modeOverride || settings.mode || "auto");
+  const avoidYesterday = settings.avoidYesterday !== false;
+  const yesterdayIds = avoidYesterday ? getYesterdayIds(wardrobe.history) : new Set();
+
+  const effTemp = weather.feelsLike ?? weather.temp;
+  const diurnalRange = (weather.maxTemp ?? effTemp) - (weather.minTemp ?? effTemp);
+  const umbrella = judgeUmbrella(weather);
+  const mask = judgeMask(weather);
+  const isRainy = umbrella.level === "high" || (weather.precipProb || 0) >= 50;
+  const needsOuter = effTemp <= 20 || (effTemp <= 22 && diurnalRange >= 10);
+
+  const avail = (wardrobe.items || []).filter((i) => i.available !== false);
+  const rank = (cat) =>
+    avail
+      .filter((i) => i.category === cat)
+      .map((item) => ({ item, score: scoreItem(item, weather, targetStyle, isRainy, yesterdayIds) }))
+      .filter((x) => x.score > -200)
+      .sort((a, b) => b.score - a.score);
+
+  const outers = needsOuter ? rank("outer").slice(0, 4) : [];
+  const tops = rank("top").slice(0, 4);
+  const bottoms = rank("bottom").slice(0, 4);
+  const shoes = rank("shoes").slice(0, 3);
+  const accs = rank("acc").filter((x) => x.score >= 55).slice(0, 1);
+
+  const oCand = outers.length ? outers : [{ item: null, score: 0 }];
+  const tCand = tops.length ? tops : [{ item: null, score: 0 }];
+  const bCand = bottoms.length ? bottoms : [{ item: null, score: 0 }];
+  const sCand = shoes.length ? shoes : [{ item: null, score: 0 }];
+  const bestAcc = accs.length ? accs[0].item : null;
+
+  const combos = [];
+  for (const o of oCand) {
+    for (const t of tCand) {
+      for (const b of bCand) {
+        for (const s of sCand) {
+          const list = [o.item, t.item, b.item, s.item].filter(Boolean);
+          if (!list.length) continue;
+          const total = o.score + t.score + b.score + s.score + scoreColorHarmony(list);
+          combos.push({
+            outer: o.item,
+            top: t.item,
+            bottom: b.item,
+            shoes: s.item,
+            acc: bestAcc,
+            score: Math.round(total),
+            targetStyle
+          });
+        }
+      }
+    }
+  }
+  combos.sort((a, b) => b.score - a.score);
+
+  const diverse = [];
+  const seen = new Set();
+  for (const c of combos) {
+    const key = `${c.outer?.id || ""}|${c.top?.id || ""}|${c.bottom?.id || ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      diverse.push(c);
+    }
+    if (diverse.length >= 6) break;
+  }
+
+  return { targetStyle, umbrella, mask, combos: diverse };
+}
+
+// -------------------- Hybrid Visual Garment Renderer (Photo + DrawContext) --------------------
+
+function detectSilhouette(item) {
+  if (!item) return "tshirt";
+  if (item.silhouette) return item.silhouette;
+  const name = String(item.name || "").toLowerCase();
+  const cat = item.category || "top";
+
+  if (cat === "outer") {
+    if (name.includes("롱패딩") || (name.includes("롱") && name.includes("패딩"))) return "long-padding";
+    if (name.includes("패딩") || name.includes("다운") || name.includes("푸퍼")) return "short-padding";
+    if (name.includes("트렌치")) return "trench";
+    if (name.includes("블레이저") || name.includes("수트") || name.includes("재킷")) return "blazer";
+    if (name.includes("가디건") || name.includes("카디건")) return "cardigan";
+    if (name.includes("바람막이") || name.includes("아노락") || name.includes("점퍼") || name.includes("자켓")) return "windbreaker";
+    return "coat";
+  }
+  if (cat === "top") {
+    if (name.includes("터틀넥") || name.includes("목폴라")) return "turtleneck";
+    if (name.includes("반팔") && (name.includes("셔츠") || name.includes("남방"))) return "short-shirt";
+    if (name.includes("셔츠") || name.includes("남방") || name.includes("블라우스")) return "shirt";
+    if (name.includes("니트") || name.includes("스웨터") || name.includes("캐시미어")) return "knit";
+    if (name.includes("맨투맨") || name.includes("후드") || name.includes("스웻")) return "sweatshirt";
+    if (name.includes("긴팔")) return "long-sleeve";
+    return "tshirt";
+  }
+  if (cat === "bottom") {
+    if (name.includes("반바지") || name.includes("쇼츠")) return "shorts";
+    if (name.includes("데님") || name.includes("청바지") || name.includes("진")) return "denim";
+    if (name.includes("치노") || name.includes("면바지")) return "chino";
+    return "slacks";
+  }
+  if (cat === "shoes") {
+    if (name.includes("로퍼")) return "loafer";
+    if (name.includes("부츠") || name.includes("첼시")) return "boots";
+    if (name.includes("더비") || name.includes("구두")) return "derby";
+    return "sneakers";
+  }
+  if (cat === "acc") {
+    if (name.includes("캡") || name.includes("모자") || name.includes("비니")) return "cap";
+    if (name.includes("가방") || name.includes("백")) return "bag";
+    return "scarf";
+  }
+  return "tshirt";
+}
+
+function hexLuminance(hex) {
+  const c = String(hex || "#475569").replace("#", "");
+  const n = parseInt(c.length === 3 ? c.split("").map((x) => x + x).join("") : c, 16) || 0;
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+function makePolyPath(pts) {
+  const p = new Path();
+  p.move(new Point(pts[0][0], pts[0][1]));
+  for (let i = 1; i < pts.length; i++) {
+    p.addLine(new Point(pts[i][0], pts[i][1]));
+  }
+  p.closeSubpath();
+  return p;
+}
+
+function strokeLine(dc, x1, y1, x2, y2, color, width) {
+  const p = new Path();
+  p.move(new Point(x1, y1));
+  p.addLine(new Point(x2, y2));
+  dc.addPath(p);
+  dc.setStrokeColor(color);
+  dc.setLineWidth(width);
+  dc.strokePath();
+}
+
+function fillAndStroke(dc, pts, fillCol, strokeCol, lineW) {
+  const p1 = makePolyPath(pts);
+  dc.addPath(p1);
+  dc.setFillColor(fillCol);
+  dc.fillPath();
+  const p2 = makePolyPath(pts);
+  dc.addPath(p2);
+  dc.setStrokeColor(strokeCol);
+  dc.setLineWidth(lineW || 2.4);
+  dc.strokePath();
+}
+
+function drawGarmentIllustration(item) {
+  const dc = new DrawContext();
+  dc.size = new Size(120, 120);
+  dc.opaque = false;
+  dc.respectScreenScale = true;
+
+  const hex = COLOR_META[item?.color]?.hex || "#475569";
+  const lum = hexLuminance(hex);
+  const isDark = lum < 0.34;
+  const isLight = lum > 0.78;
+
+  const fillCol = new Color(hex);
+  const strokeCol = isLight ? new Color("#64748b") : isDark ? new Color("#0b0f14") : new Color("#1e293b", 0.78);
+  const detailCol = isDark ? new Color("#ffffff", 0.34) : new Color("#0f172a", 0.3);
+  const shadeCol = isDark ? new Color("#000000", 0.25) : new Color("#000000", 0.14);
+  const btnCol = isDark ? new Color("#cbd5e1") : new Color("#334155");
+
+  const type = detectSilhouette(item);
+
+  if (type === "long-padding" || type === "short-padding") {
+    const bottomY = type === "long-padding" ? 106 : 92;
+    fillAndStroke(dc, [
+      [42, 16], [60, 22], [78, 16], [99, 28], [108, 72], [95, 75], [88, 46],
+      [88, bottomY], [32, bottomY], [32, 46], [25, 75], [12, 72], [21, 28]
+    ], fillCol, strokeCol, 2.5);
+    dc.setFillColor(shadeCol);
+    dc.fillRect(new Rect(45, 11, 30, 8));
+    strokeLine(dc, 60, 21, 60, bottomY, detailCol, 2.2);
+    const ys = type === "long-padding" ? [38, 54, 70, 86] : [42, 58, 74];
+    for (const y of ys) strokeLine(dc, 33, y, 87, y, detailCol, 1.8);
+  } else if (type === "coat" || type === "trench") {
+    fillAndStroke(dc, [
+      [44, 16], [60, 22], [76, 16], [97, 27], [106, 74], [94, 76], [87, 46],
+      [89, 105], [31, 105], [33, 46], [26, 76], [14, 74], [23, 27]
+    ], fillCol, strokeCol, 2.5);
+    fillAndStroke(dc, [[44, 16], [60, 44], [48, 46], [39, 26]], shadeCol, strokeCol, 1.4);
+    fillAndStroke(dc, [[76, 16], [60, 44], [72, 46], [81, 26]], shadeCol, strokeCol, 1.4);
+    strokeLine(dc, 60, 44, 60, 105, detailCol, 1.8);
+    if (type === "trench") {
+      dc.setFillColor(shadeCol);
+      dc.fillRect(new Rect(31, 61, 58, 7));
+      dc.setStrokeColor(btnCol);
+      dc.setLineWidth(1.8);
+      dc.strokeRect(new Rect(55, 60, 10, 9));
+    } else {
+      dc.setFillColor(btnCol);
+      dc.fillEllipse(new Rect(53, 55, 5, 5));
+      dc.fillEllipse(new Rect(53, 68, 5, 5));
+    }
+  } else if (type === "windbreaker") {
+    fillAndStroke(dc, [
+      [43, 22], [60, 27], [77, 22], [98, 33], [107, 75], [94, 78], [87, 50],
+      [87, 94], [33, 94], [33, 50], [26, 78], [13, 75], [22, 33]
+    ], fillCol, strokeCol, 2.5);
+    fillAndStroke(dc, [[46, 22], [50, 12], [70, 12], [74, 22]], shadeCol, strokeCol, 1.8);
+    strokeLine(dc, 60, 27, 60, 94, detailCol, 2.2);
+    strokeLine(dc, 34, 50, 86, 50, detailCol, 1.6);
+  } else if (type === "blazer" || type === "cardigan") {
+    fillAndStroke(dc, [
+      [44, 19], [60, 48], [76, 19], [97, 30], [105, 76], [93, 78], [87, 48],
+      [87, 95], [33, 95], [33, 48], [27, 78], [15, 76], [23, 30]
+    ], fillCol, strokeCol, 2.5);
+    if (type === "blazer") {
+      fillAndStroke(dc, [[44, 19], [60, 50], [48, 49], [40, 28]], shadeCol, strokeCol, 1.4);
+      fillAndStroke(dc, [[76, 19], [60, 50], [72, 49], [80, 28]], shadeCol, strokeCol, 1.4);
+    }
+    strokeLine(dc, 60, 48, 60, 95, detailCol, 1.8);
+    dc.setFillColor(btnCol);
+    dc.fillEllipse(new Rect(57, 58, 5, 5));
+    dc.fillEllipse(new Rect(57, 71, 5, 5));
+  } else if (type === "turtleneck" || type === "knit" || type === "sweatshirt" || type === "long-sleeve") {
+    fillAndStroke(dc, [
+      [44, 21], [60, 28], [76, 21], [97, 32], [106, 78], [93, 80], [87, 50],
+      [87, 95], [33, 95], [33, 50], [27, 80], [14, 78], [23, 32]
+    ], fillCol, strokeCol, 2.5);
+    if (type === "turtleneck") {
+      dc.setFillColor(fillCol);
+      dc.fillRect(new Rect(46, 12, 28, 12));
+      dc.setStrokeColor(strokeCol);
+      dc.setLineWidth(2);
+      dc.strokeRect(new Rect(46, 12, 28, 12));
+    }
+    dc.setFillColor(shadeCol);
+    dc.fillRect(new Rect(34, 88, 52, 6));
+  } else if (type === "shirt" || type === "short-shirt") {
+    const pts = type === "short-shirt"
+      ? [[45, 19], [60, 25], [75, 19], [96, 31], [104, 54], [88, 59], [84, 46], [84, 96], [36, 96], [36, 46], [32, 59], [16, 54], [24, 31]]
+      : [[45, 19], [60, 25], [75, 19], [97, 30], [105, 78], [93, 80], [86, 49], [86, 96], [34, 96], [34, 49], [27, 80], [15, 78], [23, 30]];
+    fillAndStroke(dc, pts, fillCol, strokeCol, 2.5);
+    fillAndStroke(dc, [[45, 19], [60, 29], [51, 36], [42, 25]], shadeCol, strokeCol, 1.4);
+    fillAndStroke(dc, [[75, 19], [60, 29], [69, 36], [78, 25]], shadeCol, strokeCol, 1.4);
+    strokeLine(dc, 60, 29, 60, 96, detailCol, 1.8);
+    dc.setFillColor(btnCol);
+    for (const y of [42, 55, 68, 81]) dc.fillEllipse(new Rect(58, y, 4, 4));
+  } else if (type === "tshirt") {
+    fillAndStroke(dc, [
+      [45, 21], [60, 30], [75, 21], [96, 32], [105, 55], [89, 60], [84, 47],
+      [84, 96], [36, 96], [36, 47], [31, 60], [15, 55], [24, 32]
+    ], fillCol, strokeCol, 2.5);
+  } else if (type === "shorts") {
+    fillAndStroke(dc, [
+      [32, 24], [88, 24], [94, 84], [64, 84], [60, 58], [56, 84], [26, 84]
+    ], fillCol, strokeCol, 2.5);
+    dc.setFillColor(shadeCol);
+    dc.fillRect(new Rect(33, 24, 54, 8));
+  } else if (type === "slacks" || type === "denim" || type === "chino") {
+    fillAndStroke(dc, [
+      [35, 16], [85, 16], [89, 104], [65, 104], [60, 48], [55, 104], [31, 104]
+    ], fillCol, strokeCol, 2.5);
+    dc.setFillColor(shadeCol);
+    dc.fillRect(new Rect(36, 16, 48, 8));
+    const stitchCol = type === "denim" ? new Color("#f59e0b", 0.85) : detailCol;
+    strokeLine(dc, 60, 24, 60, 44, stitchCol, 1.8);
+    if (type === "denim") {
+      strokeLine(dc, 34, 97, 55, 97, stitchCol, 1.8);
+      strokeLine(dc, 65, 97, 86, 97, stitchCol, 1.8);
+    } else {
+      strokeLine(dc, 45, 36, 43, 98, detailCol, 1.4);
+      strokeLine(dc, 75, 36, 77, 98, detailCol, 1.4);
+    }
+  } else if (type === "derby" || type === "loafer" || type === "boots") {
+    const topY = type === "boots" ? 26 : 46;
+    fillAndStroke(dc, [
+      [22, 80], [24, topY], [48, topY], [58, 56], [94, 65], [102, 74], [100, 80]
+    ], fillCol, strokeCol, 2.5);
+    dc.setFillColor(shadeCol);
+    dc.fillRect(new Rect(22, 79, 79, 7));
+    strokeLine(dc, 50, 54, 62, 58, detailCol, 2.2);
+  } else if (type === "sneakers") {
+    fillAndStroke(dc, [
+      [20, 78], [24, 46], [46, 46], [62, 57], [96, 66], [102, 75], [100, 78]
+    ], fillCol, strokeCol, 2.5);
+    dc.setFillColor(isLight ? new Color("#cbd5e1") : new Color("#f8fafc"));
+    dc.fillRect(new Rect(19, 77, 83, 9));
+    dc.setStrokeColor(strokeCol);
+    dc.setLineWidth(1.8);
+    dc.strokeRect(new Rect(19, 77, 83, 9));
+    strokeLine(dc, 50, 53, 59, 50, detailCol, 2.2);
+    strokeLine(dc, 57, 58, 66, 55, detailCol, 2.2);
+  } else if (type === "scarf") {
+    dc.setFillColor(fillCol);
+    dc.fillRect(new Rect(30, 24, 60, 20));
+    dc.fillRect(new Rect(36, 42, 20, 48));
+    dc.fillRect(new Rect(64, 42, 20, 38));
+    dc.setStrokeColor(strokeCol);
+    dc.setLineWidth(2.4);
+    dc.strokeRect(new Rect(30, 24, 60, 20));
+    dc.strokeRect(new Rect(36, 42, 20, 48));
+    dc.strokeRect(new Rect(64, 42, 20, 38));
+  } else if (type === "cap") {
+    dc.setFillColor(fillCol);
+    dc.fillEllipse(new Rect(22, 30, 72, 66));
+    dc.setStrokeColor(strokeCol);
+    dc.setLineWidth(2.4);
+    dc.strokeEllipse(new Rect(22, 30, 72, 66));
+    fillAndStroke(dc, [[22, 66], [96, 66], [108, 76], [22, 74]], shadeCol, strokeCol, 2.2);
+  } else {
+    dc.setFillColor(fillCol);
+    dc.fillRect(new Rect(28, 38, 64, 56));
+    dc.setStrokeColor(strokeCol);
+    dc.setLineWidth(2.4);
+    dc.strokeRect(new Rect(28, 38, 64, 56));
+  }
+
+  return dc.getImage();
+}
+
+function simpleHash(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h).toString(36);
+}
+
+async function resolveGarmentImage(item) {
+  if (item && item.photoUrl && typeof item.photoUrl === "string") {
+    const fm = FileManager.local();
+    const cacheFile = fm.joinPath(fm.cacheDirectory(), `closet-img-${simpleHash(item.photoUrl)}.jpg`);
+    try {
+      if (fm.fileExists(cacheFile)) {
+        const cached = Image.fromFile(cacheFile);
+        if (cached) return { image: cached, isPhoto: true };
+      }
+      const req = new Request(item.photoUrl);
+      req.timeoutInterval = 5;
+      const img = await req.loadImage();
+      if (img) {
+        try {
+          fm.writeImage(cacheFile, img);
+        } catch (_) {}
+        return { image: img, isPhoto: true };
+      }
+    } catch (e) {
+      console.log("Photo fetch fallback to illustration: " + e);
+    }
+  }
+  return { image: drawGarmentIllustration(item), isPhoto: false };
+}
+
+// -------------------- Widget UI Builder --------------------
+
+function getThemeColors(themeParam, weatherTheme) {
+  if (themeParam === "light") {
+    return {
+      grad: [new Color("#f8fafc"), new Color("#e2e8f0")],
+      text: new Color("#0f172a"),
+      muted: new Color("#475569"),
+      pillBg: new Color("#0f172a", 0.08),
+      tileBg: new Color("#0f172a", 0.06),
+      stageBg: new Color("#ffffff", 0.95)
+    };
+  }
+  if (themeParam === "dark") {
+    return {
+      grad: [new Color("#141922"), new Color("#1f2733")],
+      text: new Color("#f8fafc"),
+      muted: new Color("#94a3b8"),
+      pillBg: new Color("#ffffff", 0.14),
+      tileBg: new Color("#ffffff", 0.09),
+      stageBg: new Color("#f5f3ee", 0.94)
+    };
+  }
+  const palettes = {
+    sunny: [new Color("#275d8c"), new Color("#1a3c5c")],
+    rain: [new Color("#2d3743"), new Color("#1b222a")],
+    snow: [new Color("#475569"), new Color("#334155")],
+    cloudy: [new Color("#2d4154"), new Color("#1b2733")]
+  };
+  return {
+    grad: palettes[weatherTheme] || palettes.cloudy,
+    text: new Color("#f8fafc"),
+    muted: new Color("#e2e8f0", 0.8),
+    pillBg: new Color("#ffffff", 0.16),
+    tileBg: new Color("#ffffff", 0.11),
+    stageBg: new Color("#f5f3ee", 0.94)
+  };
+}
+
+function addPill(stack, text, colors, fontSize) {
+  const pill = stack.addStack();
+  pill.backgroundColor = colors.pillBg;
+  pill.cornerRadius = 7;
+  pill.setPadding(2.5, 6.5, 2.5, 6.5);
+  const t = pill.addText(text);
+  t.font = Font.semiboldSystemFont(fontSize || 10);
+  t.textColor = colors.text;
+  t.lineLimit = 1;
+}
+
+function addVisualTile(parent, item, visual, colors, opts) {
+  const tile = parent.addStack();
+  tile.layoutVertically();
+  tile.centerAlignContent();
+  tile.backgroundColor = colors.tileBg;
+  tile.cornerRadius = opts.cornerRadius || 10;
+  tile.setPadding(opts.padV || 5, opts.padH || 4, opts.padV || 5, opts.padH || 4);
+  tile.spacing = opts.spacing || 3;
+  if (opts.tileWidth) tile.size = new Size(opts.tileWidth, opts.tileHeight || 0);
+
+  const stage = tile.addStack();
+  stage.backgroundColor = colors.stageBg;
+  stage.cornerRadius = 8;
+  stage.centerAlignContent();
+  const stagePad = visual.isPhoto ? 0 : 3;
+  stage.setPadding(stagePad, stagePad, stagePad, stagePad);
+  stage.size = new Size(opts.imgSize + stagePad * 2, opts.imgSize + stagePad * 2);
+
+  const imgEl = stage.addImage(visual.image);
+  imgEl.imageSize = new Size(opts.imgSize, opts.imgSize);
+  imgEl.cornerRadius = visual.isPhoto ? 8 : 4;
+  if (visual.isPhoto) imgEl.applyFillingContentMode();
+  else imgEl.applyFittingContentMode();
+
+  if (opts.showCategory) {
+    const catT = tile.addText(CATEGORY_LABEL[item.category] || "");
+    catT.font = Font.mediumSystemFont(9);
+    catT.textColor = colors.muted;
+    catT.lineLimit = 1;
+  }
+
+  const labelT = tile.addText(item.name);
+  labelT.font = Font.semiboldSystemFont(opts.fontSize || 9.5);
+  labelT.textColor = colors.text;
+  labelT.lineLimit = 1;
+  labelT.minimumScaleFactor = 0.8;
+}
+
+async function buildWidget(weather, rec, comboIndex, sizeName, themeParam) {
+  const info = getWeatherInfo(weather.weatherCode);
+  const colors = getThemeColors(themeParam, info.theme);
+  const combo = rec.combos[comboIndex] || null;
+  const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean) : [];
+
+  const maxVisible = sizeName === "small" ? 2 : 4;
+  const visibleItems = items.slice(0, maxVisible);
+  const visuals = await Promise.all(visibleItems.map((it) => resolveGarmentImage(it)));
+
+  const w = new ListWidget();
+  const grad = new LinearGradient();
+  grad.colors = colors.grad;
+  grad.locations = [0, 1];
+  grad.startPoint = new Point(0, 0);
+  grad.endPoint = new Point(1, 1);
+  w.backgroundGradient = grad;
+  w.setPadding(12, 13, 12, 13);
+  w.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
+
+  if (sizeName === "small") {
+    const top = w.addStack();
+    top.layoutHorizontally();
+    top.topAlignContent();
+
+    const left = top.addStack();
+    left.layoutVertically();
+    const cityT = left.addText(weather.city.split(" ")[0]);
+    cityT.font = Font.boldSystemFont(10.5);
+    cityT.textColor = colors.muted;
+    const tempT = left.addText(`${Math.round(weather.temp)}°`);
+    tempT.font = Font.boldSystemFont(24);
+    tempT.textColor = colors.text;
+
+    top.addSpacer();
+    const pills = top.addStack();
+    pills.layoutVertically();
+    pills.spacing = 3;
+    addPill(pills, `${rec.umbrella.icon}${rec.umbrella.needed ? "우산" : "맑음"}`, colors, 9);
+    addPill(pills, `${rec.mask.icon}${rec.mask.gradeText}`, colors, 9);
+
+    w.addSpacer(6);
+    const row = w.addStack();
+    row.layoutHorizontally();
+    row.spacing = 6;
+    for (let i = 0; i < visibleItems.length; i++) {
+      addVisualTile(row, visibleItems[i], visuals[i], colors, {
+        imgSize: 38,
+        fontSize: 9,
+        tileWidth: 62,
+        padV: 4,
+        padH: 3
+      });
+    }
+    return w;
+  }
+
+  if (sizeName === "medium") {
+    const header = w.addStack();
+    header.layoutHorizontally();
+    header.topAlignContent();
+
+    const left = header.addStack();
+    left.layoutVertically();
+    const locT = left.addText(`${weather.city} · ${info.label} · ${rec.targetStyle}`);
+    locT.font = Font.semiboldSystemFont(11);
+    locT.textColor = colors.muted;
+
+    const tempRow = left.addStack();
+    tempRow.layoutHorizontally();
+    tempRow.bottomAlignContent();
+    tempRow.spacing = 5;
+    const tempT = tempRow.addText(`${Math.round(weather.temp)}°`);
+    tempT.font = Font.boldSystemFont(24);
+    tempT.textColor = colors.text;
+    const feelsT = tempRow.addText(`체감 ${Math.round(weather.feelsLike)}° (${Math.round(weather.minTemp)}°/${Math.round(weather.maxTemp)}°)`);
+    feelsT.font = Font.mediumSystemFont(10);
+    feelsT.textColor = colors.muted;
+
+    header.addSpacer();
+    const right = header.addStack();
+    right.layoutVertically();
+    right.spacing = 3;
+    addPill(right, `${rec.umbrella.icon} ${rec.umbrella.short}`, colors, 9.5);
+    addPill(right, `${rec.mask.icon} ${rec.mask.short}`, colors, 9.5);
+
+    w.addSpacer(7);
+    const row = w.addStack();
+    row.layoutHorizontally();
+    row.spacing = 6;
+    const tileW = visibleItems.length <= 3 ? 96 : 72;
+    const imgS = visibleItems.length <= 3 ? 46 : 42;
+    for (let i = 0; i < visibleItems.length; i++) {
+      addVisualTile(row, visibleItems[i], visuals[i], colors, {
+        imgSize: imgS,
+        fontSize: 9.5,
+        tileWidth: tileW,
+        padV: 5,
+        padH: 4
+      });
+    }
+    return w;
+  }
+
+  // Large (4x4): 2x2 Visual Lookbook Grid
+  const header = w.addStack();
+  header.layoutHorizontally();
+  header.topAlignContent();
+
+  const left = header.addStack();
+  left.layoutVertically();
+  const titleT = left.addText(`${weather.city} · ${rec.targetStyle}룩`);
+  titleT.font = Font.boldSystemFont(12.5);
+  titleT.textColor = colors.muted;
+
+  const tempLine = left.addStack();
+  tempLine.layoutHorizontally();
+  tempLine.bottomAlignContent();
+  tempLine.spacing = 6;
+  const tempT = tempLine.addText(`${Math.round(weather.temp)}°`);
+  tempT.font = Font.boldSystemFont(34);
+  tempT.textColor = colors.text;
+  const feelsT = tempLine.addText(`체감 ${Math.round(weather.feelsLike)}°`);
+  feelsT.font = Font.mediumSystemFont(12);
+  feelsT.textColor = colors.muted;
+
+  const subT = left.addText(`최저 ${Math.round(weather.minTemp)}° / 최고 ${Math.round(weather.maxTemp)}° · ${info.icon} ${info.label}`);
+  subT.font = Font.mediumSystemFont(11);
+  subT.textColor = colors.muted;
+
+  header.addSpacer();
+  const right = header.addStack();
+  right.layoutVertically();
+  right.spacing = 4;
+  addPill(right, `${rec.umbrella.icon} ${rec.umbrella.title}`, colors, 10);
+  addPill(right, `${rec.mask.icon} ${rec.mask.title}`, colors, 10);
+
+  w.addSpacer(10);
+  const grid = w.addStack();
+  grid.layoutVertically();
+  grid.spacing = 8;
+
+  for (let r = 0; r < 2; r++) {
+    const rowItems = visibleItems.slice(r * 2, r * 2 + 2);
+    if (!rowItems.length) continue;
+    const rowStack = grid.addStack();
+    rowStack.layoutHorizontally();
+    rowStack.spacing = 8;
+    for (let c = 0; c < rowItems.length; c++) {
+      const idx = r * 2 + c;
+      addVisualTile(rowStack, visibleItems[idx], visuals[idx], colors, {
+        imgSize: 60,
+        fontSize: 11,
+        tileWidth: 148,
+        padV: 7,
+        padH: 8,
+        showCategory: true
+      });
+    }
+  }
+
+  w.addSpacer();
+  const accText = combo && combo.acc ? ` · 소품: ${combo.acc.name}` : "";
+  const foot = w.addText(`PM10 ${Math.round(weather.pm10)} · PM2.5 ${Math.round(weather.pm25)}${accText}`);
+  foot.font = Font.regularSystemFont(10);
+  foot.textColor = colors.muted;
+  foot.lineLimit = 1;
+
+  return w;
+}
+
+// -------------------- Interactive App Menu (when tapped) --------------------
+
+async function runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg) {
+  let idx = 0;
+  while (true) {
+    const combo = rec.combos[idx];
+    const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean) : [];
+    const alert = new Alert();
+    alert.title = `${weather.city} ${Math.round(weather.temp)}° (${rec.targetStyle}룩)`;
+    alert.message =
+      `${rec.umbrella.icon} ${rec.umbrella.title} | ${rec.mask.icon} ${rec.mask.title}\n` +
+      `${cloudCfg ? "☁️ Supabase 클라우드 연결됨" : "📁 iCloud 로컬 파일 모드"}\n\n` +
+      `[추천 코디 ${idx + 1}/${Math.max(1, rec.combos.length)}]\n` +
+      items.map((i) => `• ${CATEGORY_LABEL[i.category] || ""}: ${i.name}`).join("\n");
+
+    alert.addAction("✅ 오늘 이 코디로 입기 (기록 저장)");
+    alert.addAction("🔀 다른 코디 조합 보기");
+    alert.addAction("🧺 옷 세탁 중 상태 변경");
+    alert.addAction("📱 비주얼 위젯 미리보기 (Medium)");
+    alert.addAction("📱 비주얼 위젯 미리보기 (Large)");
+    if (cloudCfg) alert.addAction("☁️ 클라우드에서 옷장 새로고침");
+    alert.addCancelAction("닫기");
+
+    const choice = await alert.presentSheet();
+    if (choice === -1) break;
+
+    if (choice === 0 && combo) {
+      const todayKey = formatDateKey(new Date());
+      wardrobe.history = (wardrobe.history || []).filter((h) => h.date !== todayKey);
+      wardrobe.history.unshift({
+        date: todayKey,
+        temp: Math.round(weather.temp),
+        style: rec.targetStyle,
+        itemIds: items.map((i) => i.id),
+        names: items.map((i) => i.name)
+      });
+      wardrobe.history = wardrobe.history.slice(0, 30);
+      await saveWardrobe(wardrobe, cloudCfg);
+      const done = new Alert();
+      done.title = "저장 완료";
+      done.message = cloudCfg
+        ? "오늘의 착용 코디를 클라우드에 기록했습니다. PC·노트북·아이폰에 모두 반영됩니다!"
+        : "오늘의 착용 코디로 기록했습니다. 내일은 중복되지 않게 추천합니다!";
+      done.addAction("확인");
+      await done.presentAlert();
+      break;
+    } else if (choice === 1) {
+      if (rec.combos.length > 1) idx = (idx + 1) % rec.combos.length;
+    } else if (choice === 2) {
+      const picker = new Alert();
+      picker.title = "세탁 중 토글할 옷 선택";
+      for (const it of wardrobe.items) {
+        picker.addAction(`${it.available !== false ? "✅" : "🧺"} ${it.name}`);
+      }
+      picker.addCancelAction("취소");
+      const pIdx = await picker.presentSheet();
+      if (pIdx >= 0 && wardrobe.items[pIdx]) {
+        wardrobe.items[pIdx].available = wardrobe.items[pIdx].available === false;
+        await saveWardrobe(wardrobe, cloudCfg);
+        rec = recommendOutfits(wardrobe, weather, null);
+        idx = 0;
+      }
+    } else if (choice === 3) {
+      const w = await buildWidget(weather, rec, idx, "medium", themeParam);
+      await w.presentMedium();
+    } else if (choice === 4) {
+      const w = await buildWidget(weather, rec, idx, "large", themeParam);
+      await w.presentLarge();
+    } else if (choice === 5 && cloudCfg) {
+      const fresh = await fetchCloudWardrobe(cloudCfg);
+      if (fresh) {
+        wardrobe = fresh;
+        saveLocalWardrobe(fresh);
+        rec = recommendOutfits(wardrobe, weather, null);
+        idx = 0;
+      }
+    }
+  }
+}
+
+// -------------------- Main --------------------
+
+async function main() {
+  const rawParam = (args.widgetParameter || "auto").toLowerCase().trim();
+  const parts = rawParam.split(",").map((s) => s.trim()).filter(Boolean);
+  const themeParam = ["auto", "dark", "light"].includes(parts[0]) ? parts[0] : "auto";
+  const modeOverride = parts.find((p) => ["work", "casual", "출근", "캐주얼"].includes(p)) || null;
+
+  const cloudCfg = await loadCloudConfig();
+  const [wardrobe, weather] = await Promise.all([loadWardrobe(cloudCfg), fetchWeather()]);
+  const rec = recommendOutfits(wardrobe, weather, modeOverride);
+
+  if (config.runsInWidget) {
+    const sizeName = config.widgetFamily || "medium";
+    const widget = await buildWidget(weather, rec, 0, sizeName, themeParam);
+    Script.setWidget(widget);
+  } else {
+    await runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg);
+  }
+  Script.complete();
+}
+
+await main();

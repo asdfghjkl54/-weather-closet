@@ -1,0 +1,240 @@
+/* ============================================================================
+ * Supabase Cloud Sync Client (Zero-dependency REST API)
+ * - Syncs wardrobe JSON across PC, Laptop, iPhone PWA, and iPhone Scriptable
+ * - Uploads garment photos to Supabase Storage ("wardrobe-photos" bucket)
+ * - Supports one-click Magic Sync Link (#sync=...) for instant multi-device setup
+ * ============================================================================ */
+(function (global) {
+  'use strict';
+
+  const CONFIG_KEY = 'weather_closet_supabase_cfg_v1';
+  const PHOTO_BUCKET = 'wardrobe-photos';
+
+  function loadConfig() {
+    try {
+      const raw = localStorage.getItem(CONFIG_KEY);
+      if (!raw) return null;
+      const cfg = JSON.parse(raw);
+      if (cfg && cfg.url && cfg.anonKey && cfg.syncKey) {
+        return normalizeConfig(cfg);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function normalizeConfig(cfg) {
+    return {
+      url: String(cfg.url || '').trim().replace(/\/+$/, ''),
+      anonKey: String(cfg.anonKey || '').trim(),
+      syncKey: String(cfg.syncKey || '').trim()
+    };
+  }
+
+  function saveConfig(cfg) {
+    const norm = normalizeConfig(cfg);
+    if (!norm.url || !norm.anonKey || !norm.syncKey) {
+      throw new Error('Supabase URL, Anon Key, 내 옷장 동기화 코드를 모두 입력해 주세요.');
+    }
+    if (norm.syncKey.length < 8) {
+      throw new Error('내 옷장 동기화 코드는 8자 이상으로 설정해 주세요.');
+    }
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(norm));
+    return norm;
+  }
+
+  function clearConfig() {
+    localStorage.removeItem(CONFIG_KEY);
+  }
+
+  function isConfigured() {
+    return !!loadConfig();
+  }
+
+  function generateSyncKey() {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(12);
+    if (global.crypto && global.crypto.getRandomValues) {
+      global.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    let out = 'closet-';
+    for (let i = 0; i < bytes.length; i++) {
+      out += chars[bytes[i] % chars.length];
+    }
+    return out;
+  }
+
+  function buildHeaders(cfg, extra = {}) {
+    return {
+      apikey: cfg.anonKey,
+      Authorization: `Bearer ${cfg.anonKey}`,
+      ...extra
+    };
+  }
+
+  async function pullWardrobe(cfgOverride = null) {
+    const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
+    if (!cfg) return null;
+
+    const res = await fetch(`${cfg.url}/rest/v1/rpc/get_wardrobe`, {
+      method: 'POST',
+      headers: buildHeaders(cfg, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ p_sync_key: cfg.syncKey })
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`클라우드 조회 실패 (${res.status}): ${text.slice(0, 140)}`);
+    }
+
+    const rows = await res.json();
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (!row || !row.data) return null;
+    return {
+      data: row.data,
+      updatedAt: row.updated_at || row.data.updatedAt || null
+    };
+  }
+
+  async function pushWardrobe(wardrobePayload, cfgOverride = null) {
+    const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
+    if (!cfg) return null;
+
+    const res = await fetch(`${cfg.url}/rest/v1/rpc/upsert_wardrobe`, {
+      method: 'POST',
+      headers: buildHeaders(cfg, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        p_sync_key: cfg.syncKey,
+        p_data: wardrobePayload
+      })
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`클라우드 저장 실패 (${res.status}): ${text.slice(0, 140)}`);
+    }
+
+    const updatedAt = await res.json().catch(() => new Date().toISOString());
+    return { updatedAt };
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const [meta, base64] = dataUrl.split(',');
+    const mimeMatch = meta.match(/data:([^;]+);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bin = atob(base64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  async function uploadGarmentPhoto(itemId, dataUrl, cfgOverride = null) {
+    const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
+    if (!cfg) throw new Error('Supabase가 연결되어 있지 않습니다.');
+
+    const blob = dataUrlToBlob(dataUrl);
+    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+    const safeSync = cfg.syncKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeItem = String(itemId || 'item').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const objectPath = `${safeSync}/${safeItem}-${Date.now()}.${ext}`;
+
+    const res = await fetch(`${cfg.url}/storage/v1/object/${PHOTO_BUCKET}/${objectPath}`, {
+      method: 'POST',
+      headers: buildHeaders(cfg, {
+        'Content-Type': blob.type,
+        'x-upsert': 'true'
+      }),
+      body: blob
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`사진 업로드 실패 (${res.status}): ${text.slice(0, 140)}`);
+    }
+
+    return `${cfg.url}/storage/v1/object/public/${PHOTO_BUCKET}/${objectPath}`;
+  }
+
+  // Migrates any local base64 item.photo into Supabase Storage URLs
+  async function migrateLocalPhotos(wardrobe, cfgOverride = null) {
+    const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
+    if (!cfg || !wardrobe || !Array.isArray(wardrobe.items)) return 0;
+
+    let migrated = 0;
+    for (const item of wardrobe.items) {
+      if (item.photo && item.photo.startsWith('data:image/') && !item.photoUrl) {
+        try {
+          item.photoUrl = await uploadGarmentPhoto(item.id, item.photo, cfg);
+          delete item.photo;
+          migrated++;
+        } catch (err) {
+          console.warn('Photo migration skipped for', item.id, err);
+        }
+      }
+    }
+    return migrated;
+  }
+
+  function buildMagicLink(cfgOverride = null) {
+    const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
+    if (!cfg) return '';
+    const json = JSON.stringify({ u: cfg.url, k: cfg.anonKey, s: cfg.syncKey });
+    const encoded = btoa(unescape(encodeURIComponent(json)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    const base = `${location.origin}${location.pathname}`;
+    return `${base}#sync=${encoded}`;
+  }
+
+  function tryApplyMagicLinkFromHash() {
+    const hash = location.hash || '';
+    if (!hash.startsWith('#sync=')) return null;
+    try {
+      let b64 = hash.slice(6).replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      if (parsed && parsed.u && parsed.k && parsed.s) {
+        const saved = saveConfig({ url: parsed.u, anonKey: parsed.k, syncKey: parsed.s });
+        // Clean secret hash from address bar immediately
+        if (history && history.replaceState) {
+          history.replaceState(null, '', location.pathname + location.search);
+        }
+        return saved;
+      }
+    } catch (e) {
+      console.warn('Invalid magic sync link:', e);
+    }
+    return null;
+  }
+
+  function buildScriptableConfigJson(cfgOverride = null) {
+    const cfg = cfgOverride ? normalizeConfig(cfgOverride) : loadConfig();
+    if (!cfg) return '';
+    return JSON.stringify(
+      {
+        supabaseUrl: cfg.url,
+        supabaseAnonKey: cfg.anonKey,
+        syncKey: cfg.syncKey
+      },
+      null,
+      2
+    );
+  }
+
+  global.CloudSync = {
+    loadConfig,
+    saveConfig,
+    clearConfig,
+    isConfigured,
+    generateSyncKey,
+    pullWardrobe,
+    pushWardrobe,
+    uploadGarmentPhoto,
+    migrateLocalPhotos,
+    buildMagicLink,
+    tryApplyMagicLinkFromHash,
+    buildScriptableConfigJson
+  };
+})(window);

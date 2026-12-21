@@ -1,0 +1,1068 @@
+(function () {
+  'use strict';
+
+  const Engine = window.WeatherClosetEngine;
+  const Visuals = window.GarmentVisuals;
+  const Cloud = window.CloudSync;
+  const STORAGE_KEY = 'weather_closet_data_v1';
+
+  let wardrobe = loadWardrobe();
+  let currentScenario = 'live';
+  let currentWeather = { ...Engine.SCENARIOS.spring, city: '서울', isLive: false };
+  let currentRecommendation = null;
+  let comboIndex = 0;
+  let widgetSize = 'medium';
+  let widgetTheme = 'auto';
+  let linkedFileHandle = null;
+  let pendingPhotoDataUrl = null;
+  let pendingPhotoUrl = null;
+  let lastFocusedEl = null;
+  let cloudSyncTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => el.classList.remove('show'), 2700);
+  }
+
+  function setCloudBadge(state, text) {
+    const headerPill = $('headerSyncPill');
+    const panelBadge = $('cloudSyncBadge');
+    const cls = `sync-pill${state ? ' ' + state : ''}`;
+    if (headerPill) {
+      headerPill.className = cls;
+      headerPill.textContent = text;
+    }
+    if (panelBadge) {
+      panelBadge.className = cls;
+      panelBadge.textContent = text;
+    }
+  }
+
+  function loadWardrobe() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.items)) return parsed;
+      }
+    } catch (e) {
+      console.warn('localStorage load failed:', e);
+    }
+    return JSON.parse(JSON.stringify(Engine.DEFAULT_WARDROBE));
+  }
+
+  function buildExportPayload(includeBase64Photos) {
+    return {
+      version: 1,
+      updatedAt: wardrobe.updatedAt || new Date().toISOString(),
+      settings: wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
+      history: (wardrobe.history || []).slice(0, 30),
+      items: wardrobe.items.map((it) => {
+        const copy = { ...it };
+        if (!includeBase64Photos) delete copy.photo;
+        return copy;
+      })
+    };
+  }
+
+  async function saveWardrobe(autoSync = true) {
+    wardrobe.updatedAt = new Date().toISOString();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(wardrobe));
+    } catch (e) {
+      showToast('브라우저 저장 공간이 부족합니다. 클라우드 동기화를 연결하거나 사진을 줄여 주세요.');
+    }
+
+    if (autoSync && linkedFileHandle) {
+      try {
+        await writeToLinkedFile();
+      } catch (e) {
+        console.warn('Linked file write failed:', e);
+        $('linkedFileStatus').textContent = `파일 자동 저장 실패 (${linkedFileHandle.name}) · 다시 연결해 주세요.`;
+      }
+    }
+
+    if (autoSync && Cloud && Cloud.isConfigured()) {
+      scheduleCloudPush();
+    }
+  }
+
+  function scheduleCloudPush() {
+    clearTimeout(cloudSyncTimer);
+    setCloudBadge('syncing', '동기화 중...');
+    cloudSyncTimer = setTimeout(async () => {
+      try {
+        await Cloud.migrateLocalPhotos(wardrobe);
+        await Cloud.pushWardrobe(buildExportPayload(false));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(wardrobe));
+        const t = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+        setCloudBadge('connected', '클라우드 연결됨');
+        $('cloudSyncStatus').textContent = `Supabase 클라우드에 자동 저장됨 · ${t} (${wardrobe.items.length}벌)`;
+      } catch (err) {
+        console.warn('Cloud push error:', err);
+        setCloudBadge('error', '동기화 오류');
+        $('cloudSyncStatus').textContent = `클라우드 저장 실패: ${err.message}`;
+      }
+    }, 350);
+  }
+
+  async function syncWithCloud(opts = { silent: false, preferRemoteOnTie: false }) {
+    if (!Cloud || !Cloud.isConfigured()) {
+      setCloudBadge('', '로컬 저장');
+      updateCloudFormUI();
+      return;
+    }
+
+    setCloudBadge('syncing', '동기화 중...');
+    try {
+      const remote = await Cloud.pullWardrobe();
+      const localTs = Date.parse(wardrobe.updatedAt || 0) || 0;
+      const remoteTs = remote?.updatedAt ? Date.parse(remote.updatedAt) || 0 : 0;
+
+      if (remote && remote.data && Array.isArray(remote.data.items)) {
+        const shouldUseRemote =
+          remoteTs > localTs ||
+          (opts.preferRemoteOnTie && remoteTs >= localTs) ||
+          (localTs === 0 && remote.data.items.length > 0);
+
+        if (shouldUseRemote) {
+          wardrobe = {
+            version: 1,
+            updatedAt: remote.updatedAt || remote.data.updatedAt || new Date().toISOString(),
+            settings: remote.data.settings || wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
+            history: Array.isArray(remote.data.history) ? remote.data.history : [],
+            items: remote.data.items
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(wardrobe));
+          renderAll();
+          const t = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+          setCloudBadge('connected', '클라우드 연결됨');
+          $('cloudSyncStatus').textContent = `클라우드에서 최신 옷장(${wardrobe.items.length}벌)을 불러왔습니다 · ${t}`;
+          if (!opts.silent) showToast(`클라우드에서 ${wardrobe.items.length}벌을 동기화했습니다.`);
+          return;
+        }
+      }
+
+      // Remote empty or local is newer -> migrate local photos & push local
+      const migrated = await Cloud.migrateLocalPhotos(wardrobe);
+      await Cloud.pushWardrobe(buildExportPayload(false));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(wardrobe));
+      const t = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      setCloudBadge('connected', '클라우드 연결됨');
+      $('cloudSyncStatus').textContent =
+        `현재 옷장(${wardrobe.items.length}벌)을 클라우드에 업로드했습니다 · ${t}` +
+        (migrated > 0 ? ` (사진 ${migrated}장 클라우드 이전)` : '');
+      if (!opts.silent) showToast('클라우드 동기화가 완료되었습니다.');
+    } catch (err) {
+      console.warn('Cloud sync failed:', err);
+      setCloudBadge('error', '동기화 오류');
+      $('cloudSyncStatus').textContent = `클라우드 연결 오류: ${err.message}`;
+      if (!opts.silent) showToast('클라우드 동기화에 실패했습니다. URL/Key 및 SQL 설정을 확인해 주세요.');
+    } finally {
+      updateCloudFormUI();
+    }
+  }
+
+  function updateCloudFormUI() {
+    const cfg = Cloud ? Cloud.loadConfig() : null;
+    if (cfg) {
+      $('sbUrl').value = cfg.url;
+      $('sbAnonKey').value = cfg.anonKey;
+      $('sbSyncKey').value = cfg.syncKey;
+      $('multiDeviceTools').hidden = false;
+    } else {
+      $('multiDeviceTools').hidden = true;
+      setCloudBadge('', '로컬 저장');
+    }
+  }
+
+  async function writeToLinkedFile() {
+    if (!linkedFileHandle) return;
+    const writable = await linkedFileHandle.createWritable();
+    await writable.write(JSON.stringify(buildExportPayload(false), null, 2));
+    await writable.close();
+    $('linkedFileStatus').textContent = `연결된 파일(${linkedFileHandle.name})에 자동 저장됨 · ${new Date().toLocaleTimeString('ko-KR')}`;
+  }
+
+  // Weather loading
+  async function loadLiveWeather(useGps = false) {
+    const cityKey = $('citySelect').value || 'seoul';
+    wardrobe.settings = wardrobe.settings || {};
+    wardrobe.settings.defaultCity = cityKey;
+    saveWardrobe(false);
+
+    $('weatherStatusLine').textContent = '실시간 날씨와 미세먼지를 불러오는 중입니다...';
+
+    try {
+      let lat, lon, cityName;
+      if (useGps && navigator.geolocation) {
+        const pos = await new Promise((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000 })
+        );
+        lat = pos.coords.latitude;
+        lon = pos.coords.longitude;
+        cityName = '현재 위치';
+      } else {
+        const c = Engine.CITIES[cityKey] || Engine.CITIES.seoul;
+        lat = c.lat;
+        lon = c.lon;
+        cityName = c.name;
+      }
+
+      currentWeather = await Engine.fetchLiveWeather(lat, lon, cityName);
+      currentScenario = 'live';
+      $('scenarioSelect').value = 'live';
+      comboIndex = 0;
+      const timeStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      $('weatherStatusLine').textContent = `실시간 Open-Meteo 기준 (${timeStr} 갱신) · 보유 옷장 ${wardrobe.items.length}벌 연동`;
+      renderAll();
+    } catch (err) {
+      console.warn('Live weather fallback:', err);
+      const fallbackCity = Engine.CITIES[cityKey]?.name || '서울';
+      currentWeather = { ...Engine.SCENARIOS.spring, city: `${fallbackCity} (샘플)`, isLive: false };
+      $('weatherStatusLine').textContent = '네트워크 조회에 실패해 봄 일교차 샘플 날씨로 표시 중입니다.';
+      renderAll();
+    }
+  }
+
+  function applyScenario(scenarioId) {
+    currentScenario = scenarioId;
+    if (scenarioId === 'live') {
+      loadLiveWeather(false);
+      return;
+    }
+    const sc = Engine.SCENARIOS[scenarioId];
+    if (sc) {
+      currentWeather = { ...sc, isLive: false };
+      comboIndex = 0;
+      $('weatherStatusLine').textContent = `시뮬레이션 모드: ${sc.label} 조건으로 비주얼 코디와 위젯을 시험 중입니다.`;
+      renderAll();
+    }
+  }
+
+  function switchView(viewName) {
+    document.querySelectorAll('.view-tab').forEach((tab) => {
+      const active = tab.dataset.view === viewName;
+      tab.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('.view').forEach((panel) => {
+      panel.hidden = panel.id !== `view-${viewName}`;
+    });
+  }
+
+  // Rendering
+  function renderAll() {
+    currentRecommendation = Engine.recommendOutfits(wardrobe, currentWeather, {
+      mode: wardrobe.settings?.mode || 'auto',
+      avoidYesterday: wardrobe.settings?.avoidYesterday !== false
+    });
+    if (comboIndex >= currentRecommendation.combos.length) comboIndex = 0;
+
+    $('tabClosetCount').textContent = wardrobe.items.length;
+    renderScope();
+    renderHomeView();
+    renderClosetGrid();
+    renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
+    renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
+    renderHistory();
+    syncSettingsUI();
+  }
+
+  function renderScope() {
+    const info = Engine.getWeatherInfo(currentWeather.weatherCode);
+    const rec = currentRecommendation;
+    $('scopeCity').textContent = currentWeather.city || '서울';
+    $('scopeTemp').textContent = `${Math.round(currentWeather.temp)}°C`;
+    $('scopeRange').textContent = `체감 ${Math.round(currentWeather.feelsLike)}° · 최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}°`;
+    $('scopeAir').textContent = `미세먼지 ${rec.mask.gradeText} (PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)})`;
+    $('weatherConditionText').textContent = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · 풍속 ${Math.round(currentWeather.windSpeed || 5)}km/h`;
+  }
+
+  function renderHomeView() {
+    const rec = currentRecommendation;
+    const combo = rec.combos[comboIndex];
+
+    const umb = rec.umbrella;
+    const umbBox = $('umbrellaBox');
+    umbBox.className = `evidence-box ${umb.level === 'high' ? 'state-bad' : umb.level === 'medium' ? 'state-warn' : 'state-ok'}`;
+    umbBox.innerHTML = `
+      <div class="evidence-label">우산</div>
+      <div class="evidence-decision">${umb.title}</div>
+      <div class="evidence-metric">강수확률 ${Math.round(currentWeather.precipProb || 0)}% · ${Number(currentWeather.precipMm || 0).toFixed(1)}mm</div>
+    `;
+
+    const msk = rec.mask;
+    const mskBox = $('maskBox');
+    mskBox.className = `evidence-box ${msk.level === 'very-bad' ? 'state-bad' : msk.level === 'bad' ? 'state-warn' : 'state-ok'}`;
+    mskBox.innerHTML = `
+      <div class="evidence-label">마스크 (환경부 기준)</div>
+      <div class="evidence-decision">${msk.title} (${msk.gradeText})</div>
+      <div class="evidence-metric">PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)} µg/m³</div>
+    `;
+
+    $('generalTipText').textContent = `기온 기준 일반 가이드: ${rec.generalTip}`;
+
+    const listEl = $('outfitList');
+    if (!combo) {
+      $('outfitReason').textContent = '현재 기온과 조건에 맞는 착용 가능한 옷이 부족합니다. [내 옷장]에서 옷을 추가하거나 세탁 중 상태를 해제해 주세요.';
+      listEl.innerHTML = '';
+      return;
+    }
+
+    $('outfitReason').textContent = `${combo.reason} (추천 조합 ${comboIndex + 1} / ${rec.combos.length})`;
+
+    const slotOrder = [
+      { key: 'outer', label: '아우터' },
+      { key: 'top', label: '상의' },
+      { key: 'bottom', label: '하의' },
+      { key: 'shoes', label: '신발' },
+      { key: 'acc', label: '소품' }
+    ];
+
+    listEl.innerHTML = slotOrder
+      .filter((s) => combo[s.key])
+      .map((s) => {
+        const item = combo[s.key];
+        const catMeta = Engine.CATEGORY_META[item.category] || { label: s.label };
+        const colorMeta = Engine.COLOR_META[item.color] || { label: item.color, hex: '#475569' };
+        const hasPhoto = !!Visuals.getItemVisualSrc(item);
+        const visualMarkup = Visuals.renderItemVisualHtml(item);
+
+        return `
+          <article class="lookbook-card">
+            <div class="lookbook-stage ${hasPhoto ? 'has-photo' : ''}">
+              <span class="lookbook-cat-tag">${catMeta.label}</span>
+              <span class="lookbook-color-dot" style="background:${colorMeta.hex};" title="${colorMeta.label}"></span>
+              ${visualMarkup}
+            </div>
+            <div class="lookbook-caption">
+              <div class="lookbook-name">${escapeHtml(item.name)}</div>
+              <div class="lookbook-meta">${colorMeta.label} · ${item.minTemp}~${item.maxTemp}°C · ${item.rainOk ? '비 가능' : '맑음 권장'}</div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function renderClosetGrid() {
+    const query = ($('closetSearch').value || '').trim().toLowerCase();
+    const catFilter = $('categoryFilter').value;
+    const onlyAvail = $('onlyAvailableChk').checked;
+
+    const total = wardrobe.items.length;
+    const laundryCount = wardrobe.items.filter((i) => i.available === false).length;
+
+    const filtered = wardrobe.items.filter((item) => {
+      if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (onlyAvail && item.available === false) return false;
+      if (query) {
+        const colorLabel = Engine.COLOR_META[item.color]?.label || item.color || '';
+        const hay = `${item.name} ${item.style} ${colorLabel} ${item.category}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    $('closetReconcile').textContent =
+      `표시 ${filtered.length}벌 / 전체 ${total}벌 (착용 가능 ${total - laundryCount}벌 · 세탁 중 제외 ${laundryCount}벌)`;
+
+    const grid = $('closetGrid');
+    if (filtered.length === 0) {
+      grid.innerHTML = `<div class="panel-warm" style="grid-column:1/-1; text-align:center; color:var(--ink-muted);">조건에 맞는 옷이 없습니다. 검색어를 비우거나 [새 옷 추가]로 등록해 주세요.</div>`;
+      return;
+    }
+
+    grid.innerHTML = filtered
+      .map((item) => {
+        const cat = Engine.CATEGORY_META[item.category] || { label: item.category };
+        const col = Engine.COLOR_META[item.color] || { label: item.color, hex: '#475569' };
+        const hasPhoto = !!Visuals.getItemVisualSrc(item);
+        const visualMarkup = Visuals.renderItemVisualHtml(item);
+
+        return `
+          <article class="closet-card ${item.available === false ? 'is-laundry' : ''}" data-id="${item.id}">
+            <div class="closet-card-top">
+              <div class="garment-swatch ${hasPhoto ? 'has-photo' : ''}" title="${col.label}">${visualMarkup}</div>
+              <div style="min-width:0; flex:1;">
+                <div class="garment-cat">${cat.label} · ${col.label} · ${item.style}</div>
+                <div class="garment-name" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.name)}</div>
+                <div class="garment-meta">적정 ${item.minTemp}~${item.maxTemp}°C · ${item.rainOk ? '비 가능' : '맑음 전용'}</div>
+              </div>
+            </div>
+            <div class="closet-card-footer">
+              <label class="check-label">
+                <input type="checkbox" class="avail-toggle" data-id="${item.id}" ${item.available !== false ? 'checked' : ''} />
+                ${item.available !== false ? '착용 가능' : '세탁 중 (추천 제외)'}
+              </label>
+              <div class="action-row" style="gap:0.4rem;">
+                <button type="button" class="ts-button secondary sm edit-btn" data-id="${item.id}">수정</button>
+                <button type="button" class="ts-button danger sm del-btn" data-id="${item.id}">삭제</button>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function renderWidgetVisualTile(item, showCategory = false) {
+    const hasPhoto = !!Visuals.getItemVisualSrc(item);
+    const cat = Engine.CATEGORY_META[item.category]?.label || '';
+    const shortName = item.name.length > 9 ? item.name.slice(0, 9) : item.name;
+    return `
+      <div class="w-visual-tile" title="${escapeHtml(item.name)}">
+        <div class="w-visual-thumb ${hasPhoto ? 'has-photo' : ''}">
+          ${Visuals.renderItemVisualHtml(item)}
+        </div>
+        ${showCategory ? `<div class="w-visual-sub">${cat}</div>` : ''}
+        <div class="w-visual-label">${escapeHtml(showCategory ? item.name : shortName)}</div>
+      </div>
+    `;
+  }
+
+  function renderWidgetInto(el, size, theme) {
+    if (!el) return;
+    const info = Engine.getWeatherInfo(currentWeather.weatherCode);
+    const rec = currentRecommendation;
+    const combo = rec.combos[comboIndex];
+
+    let themeClass = 'w-dark';
+    if (theme === 'light') themeClass = 'w-light';
+    else if (theme === 'auto') {
+      themeClass = `w-auto-${info.theme === 'partly' ? 'sunny' : info.theme}`;
+    }
+
+    el.className = `ios-widget size-${size} ${themeClass}`;
+    const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean) : [];
+
+    if (size === 'small') {
+      el.innerHTML = `
+        <div class="w-row">
+          <div>
+            <div style="font-size:10.5px; font-weight:600;">${escapeHtml(currentWeather.city.split(' ')[0])}</div>
+            <div style="font-size:23px; font-weight:700; line-height:1.05;">${Math.round(currentWeather.temp)}°</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:3px; align-items:flex-end;">
+            <span class="w-chip" style="font-size:9.5px; padding:2px 6px;">${rec.umbrella.needed ? '우산' : '맑음'}</span>
+            <span class="w-chip" style="font-size:9.5px; padding:2px 6px;">${rec.mask.gradeText}</span>
+          </div>
+        </div>
+        <div class="w-visual-row" style="margin-top:6px;">
+          ${items.slice(0, 2).map((it) => renderWidgetVisualTile(it, false)).join('') || `<div class="w-muted">${escapeHtml(rec.generalTip)}</div>`}
+        </div>
+      `;
+      return;
+    }
+
+    if (size === 'medium') {
+      el.innerHTML = `
+        <div class="w-row">
+          <div>
+            <div style="font-size:11px; font-weight:600;">${escapeHtml(currentWeather.city)} · ${info.label} · ${rec.targetStyle}</div>
+            <div style="font-size:24px; font-weight:700; line-height:1.12;">${Math.round(currentWeather.temp)}° <span class="w-muted" style="font-size:11px;">체감 ${Math.round(currentWeather.feelsLike)}° (${Math.round(currentWeather.minTemp)}°/${Math.round(currentWeather.maxTemp)}°)</span></div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
+            <span class="w-chip">${rec.umbrella.short}</span>
+            <span class="w-chip">${rec.mask.short}</span>
+          </div>
+        </div>
+        <div class="w-visual-row">
+          ${items.slice(0, 4).map((it) => renderWidgetVisualTile(it, false)).join('') || `<div class="w-line">${escapeHtml(rec.generalTip)}</div>`}
+        </div>
+      `;
+      return;
+    }
+
+    // Large 4x4
+    el.innerHTML = `
+      <div>
+        <div class="w-row">
+          <div>
+            <div style="font-size:12px; font-weight:600;">${escapeHtml(currentWeather.city)} · ${rec.targetStyle}룩</div>
+            <div style="font-size:34px; font-weight:700; line-height:1.05;">${Math.round(currentWeather.temp)}° <span class="w-muted" style="font-size:12px;">체감 ${Math.round(currentWeather.feelsLike)}°</span></div>
+            <div class="w-muted">최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}° · ${info.label}</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
+            <span class="w-chip">${rec.umbrella.title}</span>
+            <span class="w-chip">${rec.mask.title}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="w-visual-grid-large">
+        ${items.slice(0, 4).map((it) => renderWidgetVisualTile(it, true)).join('') || `<div class="w-line">${escapeHtml(rec.generalTip)}</div>`}
+      </div>
+
+      <div class="w-muted" style="font-size:10.5px; margin-top:8px;">
+        PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)}${combo?.acc ? ` · 소품: ${escapeHtml(combo.acc.name)}` : ''}
+      </div>
+    `;
+  }
+
+  function renderHistory() {
+    const list = $('historyList');
+    const hist = wardrobe.history || [];
+    if (hist.length === 0) {
+      list.innerHTML = `<div style="font-size:0.88rem; color:var(--ink-muted);">아직 기록이 없습니다. [오늘 코디]에서 [오늘 이 코디 입기]를 눌러 기록할 수 있습니다.</div>`;
+      return;
+    }
+    list.innerHTML = hist
+      .slice(0, 12)
+      .map((h) => `
+        <div class="history-row">
+          <strong>${h.date}</strong> <span style="color:var(--ink-muted);">(${h.temp ?? '--'}°C · ${h.style || ''})</span>
+          <div style="margin-top:2px;">${escapeHtml((h.names || []).join(' + '))}</div>
+        </div>
+      `)
+      .join('');
+  }
+
+  function syncSettingsUI() {
+    const mode = wardrobe.settings?.mode || 'auto';
+    document.querySelectorAll('#modeGroup .seg-btn').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    });
+    $('avoidYesterdayChk').checked = wardrobe.settings?.avoidYesterday !== false;
+    if (wardrobe.settings?.defaultCity) {
+      $('citySelect').value = wardrobe.settings.defaultCity;
+    }
+  }
+
+  // Modal & Form
+  function buildColorPalette() {
+    const pal = $('colorPalette');
+    pal.innerHTML = Object.entries(Engine.COLOR_META)
+      .map(([key, meta]) => `
+        <button type="button" class="color-swatch-btn" data-color="${key}" title="${meta.label}" aria-label="${meta.label}" style="background:${meta.hex};"></button>
+      `)
+      .join('');
+    pal.addEventListener('click', (e) => {
+      const btn = e.target.closest('.color-swatch-btn');
+      if (btn) {
+        selectModalColor(btn.dataset.color);
+        updatePhotoPreview();
+      }
+    });
+  }
+
+  function selectModalColor(colorKey) {
+    $('itemColor').value = colorKey;
+    document.querySelectorAll('#colorPalette .color-swatch-btn').forEach((b) => {
+      b.classList.toggle('selected', b.dataset.color === colorKey);
+    });
+  }
+
+  function openItemModal(item = null, triggerEl = null) {
+    lastFocusedEl = triggerEl || document.activeElement;
+    pendingPhotoDataUrl = item?.photo || null;
+    pendingPhotoUrl = item?.photoUrl || null;
+    $('editItemId').value = item ? item.id : '';
+    $('modalTitle').textContent = item ? '옷 정보 수정' : '새 옷 추가';
+    $('itemName').value = item ? item.name : '';
+    $('itemCategory').value = item ? item.category : 'outer';
+    $('itemSilhouette').value = item?.silhouette || '';
+    $('itemStyle').value = item ? item.style : '출근';
+    $('itemMinTemp').value = item ? item.minTemp : 5;
+    $('itemMaxTemp').value = item ? item.maxTemp : 18;
+    $('itemRainOk').checked = item ? !!item.rainOk : true;
+    $('itemAvailable').checked = item ? item.available !== false : true;
+    $('itemPhotoInput').value = '';
+    selectModalColor(item ? item.color : 'black');
+    updatePhotoPreview();
+    $('itemModal').classList.add('open');
+    $('itemName').focus();
+  }
+
+  function closeItemModal() {
+    $('itemModal').classList.remove('open');
+    if (lastFocusedEl && typeof lastFocusedEl.focus === 'function') {
+      lastFocusedEl.focus();
+    }
+  }
+
+  function updatePhotoPreview() {
+    const box = $('photoPreview');
+    const rmBtn = $('removePhotoBtn');
+    const hint = $('visualPreviewHint');
+    const activeSrc = pendingPhotoDataUrl || pendingPhotoUrl;
+
+    if (activeSrc) {
+      box.className = 'photo-preview-stage has-photo';
+      box.innerHTML = `<img src="${escapeHtml(activeSrc)}" alt="선택한 옷 사진 미리보기" />`;
+      rmBtn.style.display = 'inline-flex';
+      hint.textContent = Cloud && Cloud.isConfigured()
+        ? '실물 사진이 선택되었습니다. 저장 시 클라우드에 자동 업로드됩니다.'
+        : '실물 사진이 선택되었습니다. 코디 보드와 위젯에 이 사진이 표시됩니다.';
+    } else {
+      const draftItem = {
+        name: $('itemName').value.trim() || '새 옷',
+        category: $('itemCategory').value,
+        silhouette: $('itemSilhouette').value || undefined,
+        color: $('itemColor').value || 'black'
+      };
+      const detected = Visuals.detectSilhouette(draftItem);
+      const label = Visuals.SILHOUETTE_LABELS[detected] || detected;
+      box.className = 'photo-preview-stage';
+      box.innerHTML = Visuals.renderGarmentSvg(draftItem);
+      rmBtn.style.display = 'none';
+      hint.textContent = `자동 일러스트 미리보기 (${label}) · 사진을 올리면 실물 사진으로 바뀝니다.`;
+    }
+  }
+
+  function resizeImageToDataUrl(file, maxSize = 480) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const ratio = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * ratio);
+          canvas.height = Math.round(img.height * ratio);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function downloadJson(payload, filename) {
+    const content = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+    const blob = new Blob([content], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.view-tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
+    $('jumpWidgetBtn').addEventListener('click', () => switchView('widget'));
+    $('headerSyncPill').addEventListener('click', () => switchView('sync'));
+
+    // City, GPS, Refresh, Scenario
+    $('citySelect').addEventListener('change', () => loadLiveWeather(false));
+    $('refreshWeatherBtn').addEventListener('click', () => loadLiveWeather(false));
+    $('gpsBtn').addEventListener('click', () => loadLiveWeather(true));
+    $('scenarioSelect').addEventListener('change', (e) => applyScenario(e.target.value));
+
+    // Mode group
+    $('modeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.mode = btn.dataset.mode;
+      comboIndex = 0;
+      saveWardrobe();
+      renderAll();
+    });
+
+    // Shuffle & Wear Today
+    $('shuffleOutfitBtn').addEventListener('click', () => {
+      if (!currentRecommendation || currentRecommendation.combos.length <= 1) {
+        showToast('조건에 맞는 다른 조합이 없습니다.');
+        return;
+      }
+      comboIndex = (comboIndex + 1) % currentRecommendation.combos.length;
+      renderHomeView();
+      renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
+      renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
+    });
+
+    $('wearTodayBtn').addEventListener('click', () => {
+      const combo = currentRecommendation?.combos?.[comboIndex];
+      if (!combo) return;
+      const items = [combo.outer, combo.top, combo.bottom, combo.shoes, combo.acc].filter(Boolean);
+      const todayKey = Engine.formatDateKey(new Date());
+      wardrobe.history = (wardrobe.history || []).filter((h) => h.date !== todayKey);
+      wardrobe.history.unshift({
+        date: todayKey,
+        temp: Math.round(currentWeather.temp),
+        style: combo.targetStyle,
+        itemIds: items.map((i) => i.id),
+        names: items.map((i) => i.name)
+      });
+      wardrobe.history = wardrobe.history.slice(0, 30);
+      saveWardrobe();
+      renderHistory();
+      showToast('오늘의 착용 코디로 기록했습니다.');
+    });
+
+    // Closet controls
+    $('closetSearch').addEventListener('input', renderClosetGrid);
+    $('categoryFilter').addEventListener('change', renderClosetGrid);
+    $('onlyAvailableChk').addEventListener('change', renderClosetGrid);
+
+    $('addItemBtn').addEventListener('click', (e) => openItemModal(null, e.currentTarget));
+    $('closeModalBtn').addEventListener('click', closeItemModal);
+    $('cancelModalBtn').addEventListener('click', closeItemModal);
+    $('itemModal').addEventListener('click', (e) => {
+      if (e.target === $('itemModal')) closeItemModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && $('itemModal').classList.contains('open')) {
+        closeItemModal();
+      }
+    });
+
+    // Live SVG preview updates when editing name, category, silhouette
+    $('itemName').addEventListener('input', updatePhotoPreview);
+    $('itemCategory').addEventListener('change', updatePhotoPreview);
+    $('itemSilhouette').addEventListener('change', updatePhotoPreview);
+
+    $('itemPhotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        pendingPhotoDataUrl = await resizeImageToDataUrl(file, 480);
+        pendingPhotoUrl = null;
+        updatePhotoPreview();
+      } catch (err) {
+        showToast('사진을 불러오지 못했습니다.');
+      }
+    });
+
+    $('removePhotoBtn').addEventListener('click', () => {
+      pendingPhotoDataUrl = null;
+      pendingPhotoUrl = null;
+      $('itemPhotoInput').value = '';
+      updatePhotoPreview();
+    });
+
+    $('itemForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = $('saveItemSubmitBtn');
+      const id = $('editItemId').value || `item-${Date.now()}`;
+      const minT = Number($('itemMinTemp').value);
+      const maxT = Number($('itemMaxTemp').value);
+      const silhouetteVal = $('itemSilhouette').value;
+
+      const newItem = {
+        id,
+        name: $('itemName').value.trim(),
+        category: $('itemCategory').value,
+        minTemp: Math.min(minT, maxT),
+        maxTemp: Math.max(minT, maxT),
+        rainOk: $('itemRainOk').checked,
+        color: $('itemColor').value || 'black',
+        style: $('itemStyle').value,
+        available: $('itemAvailable').checked
+      };
+      if (silhouetteVal) newItem.silhouette = silhouetteVal;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = '저장 중...';
+
+      try {
+        if (pendingPhotoDataUrl) {
+          if (Cloud && Cloud.isConfigured()) {
+            try {
+              newItem.photoUrl = await Cloud.uploadGarmentPhoto(id, pendingPhotoDataUrl);
+            } catch (uploadErr) {
+              console.warn('Cloud photo upload fallback:', uploadErr);
+              newItem.photo = pendingPhotoDataUrl;
+              showToast('사진 클라우드 업로드 실패 — 로컬에 임시 저장했습니다.');
+            }
+          } else {
+            newItem.photo = pendingPhotoDataUrl;
+          }
+        } else if (pendingPhotoUrl) {
+          newItem.photoUrl = pendingPhotoUrl;
+        }
+
+        const idx = wardrobe.items.findIndex((i) => i.id === id);
+        if (idx >= 0) wardrobe.items[idx] = newItem;
+        else wardrobe.items.unshift(newItem);
+
+        await saveWardrobe();
+        closeItemModal();
+        renderAll();
+        showToast(idx >= 0 ? '옷 정보를 수정했습니다.' : '새 옷을 추가했습니다.');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '옷 저장하기';
+      }
+    });
+
+    $('closetGrid').addEventListener('click', (e) => {
+      const editBtn = e.target.closest('.edit-btn');
+      if (editBtn) {
+        const item = wardrobe.items.find((i) => i.id === editBtn.dataset.id);
+        if (item) openItemModal(item, editBtn);
+        return;
+      }
+      const delBtn = e.target.closest('.del-btn');
+      if (delBtn) {
+        const item = wardrobe.items.find((i) => i.id === delBtn.dataset.id);
+        if (item && confirm(`"${item.name}"을(를) 옷장에서 삭제할까요?`)) {
+          wardrobe.items = wardrobe.items.filter((i) => i.id !== item.id);
+          saveWardrobe();
+          renderAll();
+          showToast('옷을 삭제했습니다.');
+        }
+      }
+    });
+
+    $('closetGrid').addEventListener('change', (e) => {
+      const toggle = e.target.closest('.avail-toggle');
+      if (!toggle) return;
+      const item = wardrobe.items.find((i) => i.id === toggle.dataset.id);
+      if (!item) return;
+      item.available = toggle.checked;
+      saveWardrobe();
+      renderAll();
+      showToast(item.available ? `${item.name}: 착용 가능으로 변경` : `${item.name}: 세탁 중으로 제외`);
+    });
+
+    // Widget controls
+    $('widgetSizeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      widgetSize = btn.dataset.size;
+      document.querySelectorAll('#widgetSizeGroup .seg-btn').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
+    });
+
+    $('widgetThemeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      widgetTheme = btn.dataset.theme;
+      document.querySelectorAll('#widgetThemeGroup .seg-btn').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
+      renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
+    });
+
+    // Cloud Sync Form
+    $('genSyncKeyBtn').addEventListener('click', () => {
+      $('sbSyncKey').value = Cloud.generateSyncKey();
+      showToast('새 옷장 동기화 코드를 생성했습니다.');
+    });
+
+    $('cloudConfigForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        Cloud.saveConfig({
+          url: $('sbUrl').value,
+          anonKey: $('sbAnonKey').value,
+          syncKey: $('sbSyncKey').value
+        });
+        await syncWithCloud({ silent: false, preferRemoteOnTie: true });
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $('syncNowBtn').addEventListener('click', async () => {
+      if (!Cloud.isConfigured()) {
+        showToast('먼저 Supabase URL, Key, 동기화 코드를 입력하고 연결해 주세요.');
+        return;
+      }
+      await syncWithCloud({ silent: false, preferRemoteOnTie: true });
+    });
+
+    $('disconnectCloudBtn').addEventListener('click', () => {
+      if (!Cloud.isConfigured()) return;
+      if (!confirm('이 기기의 Supabase 클라우드 연결을 해제할까요? (클라우드 데이터는 유지됩니다)')) return;
+      Cloud.clearConfig();
+      $('sbUrl').value = '';
+      $('sbAnonKey').value = '';
+      $('sbSyncKey').value = '';
+      $('cloudSyncStatus').textContent = '클라우드 연결이 해제되었습니다. 로컬 저장소 모드로 동작합니다.';
+      updateCloudFormUI();
+      showToast('클라우드 연결을 해제했습니다.');
+    });
+
+    $('copyMagicLinkBtn').addEventListener('click', async () => {
+      const link = Cloud.buildMagicLink();
+      if (!link) return;
+      if (location.protocol === 'file:') {
+        showToast('로컬 file:// 주소입니다. 호스팅(GitHub/Cloudflare Pages) 후 복사하면 다른 기기에서 바로 열립니다.');
+      }
+      try {
+        await navigator.clipboard.writeText(link);
+        showToast('다른 기기 연결 링크를 복사했습니다. 노트북/아이폰에서 열어주세요.');
+      } catch (_) {
+        prompt('아래 링크를 복사해 다른 기기에서 여세요:', link);
+      }
+    });
+
+    $('downloadWidgetCloudBtn').addEventListener('click', () => {
+      const cfgJson = Cloud.buildScriptableConfigJson();
+      if (!cfgJson) return;
+      downloadJson(cfgJson, 'wardrobe-cloud.json');
+      showToast('wardrobe-cloud.json을 저장했습니다. iCloud Drive/Scriptable/ 폴더에 넣어주세요.');
+    });
+
+    $('copySqlBtn').addEventListener('click', async () => {
+      try {
+        const res = await fetch('./supabase-setup.sql');
+        if (!res.ok) throw new Error('fetch failed');
+        const sql = await res.text();
+        await navigator.clipboard.writeText(sql);
+        showToast('supabase-setup.sql 내용을 클립보드에 복사했습니다.');
+      } catch (_) {
+        showToast('weather-widget/supabase-setup.sql 파일을 직접 열어 복사해 주세요.');
+      }
+    });
+
+    // Local Backup & Settings
+    $('avoidYesterdayChk').addEventListener('change', (e) => {
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.avoidYesterday = e.target.checked;
+      saveWardrobe();
+      renderAll();
+    });
+
+    $('clearHistoryBtn').addEventListener('click', () => {
+      if (!confirm('착용 기록을 모두 삭제할까요?')) return;
+      wardrobe.history = [];
+      saveWardrobe();
+      renderAll();
+      showToast('착용 기록을 비웠습니다.');
+    });
+
+    $('exportJsonBtn').addEventListener('click', () => {
+      downloadJson(buildExportPayload(false), 'wardrobe.json');
+      showToast('Scriptable용 wardrobe.json을 저장했습니다.');
+    });
+
+    $('exportFullJsonBtn').addEventListener('click', () => {
+      downloadJson(buildExportPayload(true), 'wardrobe-full-backup.json');
+      showToast('사진 포함 전체 백업 JSON을 저장했습니다.');
+    });
+
+    $('importJsonBtn').addEventListener('click', () => $('importFileInput').click());
+    $('importFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || !Array.isArray(parsed.items)) throw new Error('Invalid');
+        wardrobe = {
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          settings: parsed.settings || wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
+          history: Array.isArray(parsed.history) ? parsed.history : [],
+          items: parsed.items
+        };
+        await saveWardrobe();
+        renderAll();
+        showToast(`${wardrobe.items.length}벌의 옷장을 불러왔습니다.`);
+      } catch (err) {
+        showToast('올바른 wardrobe.json 형식이 아닙니다.');
+      }
+      e.target.value = '';
+    });
+
+    $('linkFileBtn').addEventListener('click', async () => {
+      if (!window.showOpenFilePicker) {
+        showToast('이 브라우저에서는 직접 파일 연결을 지원하지 않습니다. Supabase 클라우드 동기화를 이용해 주세요.');
+        return;
+      }
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          types: [{ description: 'Wardrobe JSON', accept: { 'application/json': ['.json'] } }]
+        });
+        linkedFileHandle = handle;
+        const text = await (await handle.getFile()).text();
+        let parsed = null;
+        if (text.trim()) {
+          try {
+            const candidate = JSON.parse(text);
+            if (candidate && Array.isArray(candidate.items)) parsed = candidate;
+          } catch (_) {
+            parsed = null;
+          }
+        }
+        if (parsed) {
+          const loadFromFile = confirm(
+            `선택한 파일(${handle.name})에 ${parsed.items.length}벌의 옷장이 있습니다.\n\n[확인] 파일 내용 불러오기\n[취소] 현재 브라우저 옷장(${wardrobe.items.length}벌)을 이 파일에 덮어쓰기`
+          );
+          if (loadFromFile) {
+            wardrobe = {
+              version: 1,
+              updatedAt: parsed.updatedAt || new Date().toISOString(),
+              settings: parsed.settings || wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
+              history: Array.isArray(parsed.history) ? parsed.history : [],
+              items: parsed.items
+            };
+            await saveWardrobe(false);
+            $('linkedFileStatus').textContent = `연결됨: ${handle.name} (파일에서 불러옴 · 수정 시 자동 저장)`;
+            renderAll();
+            showToast(`${handle.name}에서 ${wardrobe.items.length}벌을 불러와 연결했습니다.`);
+            return;
+          }
+        }
+        await writeToLinkedFile();
+        renderAll();
+        showToast(`현재 옷장을 ${handle.name}에 저장하고 연결했습니다.`);
+      } catch (err) {
+        if (err.name !== 'AbortError') showToast('파일 연결에 실패했습니다.');
+      }
+    });
+
+    $('resetSampleBtn').addEventListener('click', () => {
+      if (!confirm('현재 옷장을 한국 사계절 기본 샘플(27벌)로 복원할까요?')) return;
+      wardrobe = JSON.parse(JSON.stringify(Engine.DEFAULT_WARDROBE));
+      saveWardrobe();
+      renderAll();
+      showToast('기본 샘플 옷장으로 복원했습니다.');
+    });
+
+    // Auto-pull latest wardrobe when returning to the app on another device
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Cloud && Cloud.isConfigured()) {
+        syncWithCloud({ silent: true, preferRemoteOnTie: false });
+      }
+    });
+  }
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  buildColorPalette();
+  bindEvents();
+
+  // Check if opened via Magic Sync Link (#sync=...)
+  const appliedMagic = Cloud ? Cloud.tryApplyMagicLinkFromHash() : null;
+  updateCloudFormUI();
+  syncSettingsUI();
+  loadLiveWeather(false);
+
+  if (appliedMagic) {
+    showToast('클라우드 연결 설정을 자동 적용했습니다. 최신 옷장을 불러오는 중...');
+    syncWithCloud({ silent: false, preferRemoteOnTie: true });
+  } else if (Cloud && Cloud.isConfigured()) {
+    syncWithCloud({ silent: true, preferRemoteOnTie: false });
+  }
+})();

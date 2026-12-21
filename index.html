@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f3ee" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="오늘의 옷장" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>오늘의 옷장 — 날씨 연동 비주얼 코디 및 아이폰 위젯</title>
+  <link rel="stylesheet" href="css/font.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <main class="ts-switchboard">
+    <!-- Title -->
+    <header class="title">
+      <div class="title-row">
+        <h1 class="ts-title">오늘의 옷장</h1>
+        <button id="headerSyncPill" type="button" class="sync-pill" title="클라우드 동기화 설정 열기">로컬 저장</button>
+      </div>
+      <p class="title-sub" id="weatherStatusLine">실시간 기온·강수·미세먼지에 맞춰 내 옷장에서 조합합니다.</p>
+    </header>
+
+    <!-- Shared Scope (City, Live Weather Reading, Refresh) -->
+    <div class="scope" aria-label="날씨 범위 및 상태">
+      <div class="scope-readings" aria-live="polite">
+        <span id="scopeCity" style="font-weight:600;">서울</span>
+        <span id="scopeTemp" class="scope-temp">--°C</span>
+        <span id="scopeRange" class="scope-detail">체감 --° · 최저 --° / 최고 --°</span>
+        <span id="scopeAir" class="scope-detail">PM10 -- · PM2.5 --</span>
+      </div>
+      <div class="scope-controls">
+        <label for="citySelect" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;">도시</label>
+        <select id="citySelect" class="field-select" aria-label="도시 선택">
+          <option value="seoul">서울</option>
+          <option value="incheon">인천</option>
+          <option value="suwon">수원</option>
+          <option value="busan">부산</option>
+          <option value="daegu">대구</option>
+          <option value="daejeon">대전</option>
+          <option value="gwangju">광주</option>
+          <option value="jeju">제주</option>
+        </select>
+        <button id="gpsBtn" class="ghost-btn" type="button" title="현재 GPS 위치로 조회">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="4"/></svg>
+          내 위치
+        </button>
+        <button id="refreshWeatherBtn" class="ghost-btn" type="button" title="날씨 다시 불러오기">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          새로고침
+        </button>
+      </div>
+    </div>
+
+    <!-- Tools (View Switcher immediately above content + Shared Scenario Selector) -->
+    <nav class="tools" aria-label="작업 화면 전환">
+      <div class="view-tabs" role="tablist">
+        <button class="view-tab" role="tab" aria-selected="true" aria-controls="view-home" data-view="home">오늘 코디</button>
+        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-closet" data-view="closet">내 옷장 (<span id="tabClosetCount">0</span>)</button>
+        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-widget" data-view="widget">위젯 미리보기</button>
+        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">클라우드 동기화</button>
+      </div>
+      <div class="scenario-bar">
+        <label for="scenarioSelect">날씨 조건</label>
+        <select id="scenarioSelect" class="field-select">
+          <option value="live">실시간 날씨</option>
+          <option value="cold">시뮬레이션: 한파 (-6°C)</option>
+          <option value="rain">시뮬레이션: 비 오는 날 (85%)</option>
+          <option value="dust">시뮬레이션: 미세먼지 최악</option>
+          <option value="spring">시뮬레이션: 일교차 큰 봄</option>
+          <option value="heat">시뮬레이션: 폭염 (33°C)</option>
+        </select>
+      </div>
+    </nav>
+
+    <!-- Work Views -->
+    <div class="work">
+      <!-- VIEW 1: TODAY'S OUTFIT (Visual Lookbook Board + Proof Inspector) -->
+      <section id="view-home" class="view" role="tabpanel">
+        <div class="workspace-split">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>오늘의 추천 코디 보드</h2>
+              <div class="seg-group" id="modeGroup" role="group" aria-label="스타일 모드">
+                <button type="button" class="seg-btn" data-mode="auto" aria-pressed="true">평일/주말 자동</button>
+                <button type="button" class="seg-btn" data-mode="work" aria-pressed="false">출근룩</button>
+                <button type="button" class="seg-btn" data-mode="casual" aria-pressed="false">캐주얼</button>
+              </div>
+            </div>
+
+            <div id="outfitReason" class="outfit-reason">날씨와 보유한 옷을 확인하는 중입니다.</div>
+            <div id="outfitList" class="lookbook-grid" aria-live="polite"></div>
+
+            <div class="action-row">
+              <button id="wearTodayBtn" type="button" class="ts-button">오늘 이 코디 입기</button>
+              <button id="shuffleOutfitBtn" type="button" class="ts-button secondary">다른 조합 보기</button>
+            </div>
+            <p id="generalTipText" style="margin:0.9rem 0 0; font-size:0.84rem; color:var(--ink-muted);"></p>
+          </div>
+
+          <!-- Right Inspector: Advisories & Live Visual Widget Effect -->
+          <aside class="panel-warm" aria-label="우산·마스크 판단 및 위젯 연동 미리보기">
+            <div class="panel-head">
+              <h2>외출 준비 판단</h2>
+              <span id="weatherConditionText" style="font-size:0.84rem; color:var(--ink-muted);">--</span>
+            </div>
+
+            <div class="evidence-grid">
+              <div id="umbrellaBox" class="evidence-box">
+                <div class="evidence-label">우산</div>
+                <div class="evidence-decision">확인 중</div>
+                <div class="evidence-metric">강수확률 --%</div>
+              </div>
+              <div id="maskBox" class="evidence-box">
+                <div class="evidence-label">마스크 (환경부 기준)</div>
+                <div class="evidence-decision">확인 중</div>
+                <div class="evidence-metric">PM10 -- · PM2.5 --</div>
+              </div>
+            </div>
+
+            <div class="panel-head" style="margin-top:0.5rem; margin-bottom:0.65rem;">
+              <h2 style="font-size:0.98rem;">아이폰 위젯 반영 (Medium)</h2>
+              <button id="jumpWidgetBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.25rem 0.6rem; font-size:0.8rem;">크기·테마 바꾸기</button>
+            </div>
+            <div class="widget-stage compact">
+              <div id="inlineWidgetPreview" class="ios-widget size-medium w-dark"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- VIEW 2: CLOSET MANAGEMENT -->
+      <section id="view-closet" class="view" role="tabpanel" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>내 옷장 관리</h2>
+            <button id="addItemBtn" type="button" class="ts-button sm">새 옷 추가</button>
+          </div>
+
+          <div class="closet-controls">
+            <input id="closetSearch" class="field-input" type="search" placeholder="옷 이름, 색상, 스타일 검색" aria-label="옷 검색" />
+            <select id="categoryFilter" class="field-select" aria-label="카테고리 필터">
+              <option value="all">전체 카테고리</option>
+              <option value="outer">아우터</option>
+              <option value="top">상의</option>
+              <option value="bottom">하의</option>
+              <option value="shoes">신발</option>
+              <option value="acc">소품</option>
+            </select>
+            <label class="check-label">
+              <input type="checkbox" id="onlyAvailableChk" />
+              착용 가능만 보기
+            </label>
+          </div>
+
+          <div id="closetReconcile" class="reconcile-line">전체 0벌</div>
+          <div id="closetGrid" class="closet-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: WIDGET SIMULATOR -->
+      <section id="view-widget" class="view" role="tabpanel" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>아이폰 Scriptable 비주얼 위젯 미리보기</h2>
+            <div class="action-row">
+              <div class="seg-group" id="widgetSizeGroup" role="group" aria-label="위젯 크기">
+                <button type="button" class="seg-btn" data-size="small" aria-pressed="false">Small 2×2</button>
+                <button type="button" class="seg-btn" data-size="medium" aria-pressed="true">Medium 4×2</button>
+                <button type="button" class="seg-btn" data-size="large" aria-pressed="false">Large 4×4</button>
+              </div>
+              <div class="seg-group" id="widgetThemeGroup" role="group" aria-label="위젯 테마">
+                <button type="button" class="seg-btn" data-theme="auto" aria-pressed="true"><span class="theme-swatch" style="background:#275d8c;"></span>날씨 자동</button>
+                <button type="button" class="seg-btn" data-theme="dark" aria-pressed="false"><span class="theme-swatch" style="background:#171c24;"></span>다크</button>
+                <button type="button" class="seg-btn" data-theme="light" aria-pressed="false"><span class="theme-swatch" style="background:#f7f5f0;"></span>라이트</button>
+              </div>
+            </div>
+          </div>
+
+          <p class="panel-note">
+            사진이 등록된 옷은 실물 사진으로, 사진이 없는 옷은 종류·색상이 자동 반영된 그림 카드로 표시됩니다. (아이폰 <code>weather-outfit-widget.js</code>와 동일 구조)
+          </p>
+
+          <div class="widget-stage">
+            <div id="iosWidgetPreview" class="ios-widget size-medium w-dark"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: CLOUD SYNC (SUPABASE 3-DEVICE) & BACKUP -->
+      <section id="view-sync" class="view" role="tabpanel" hidden>
+        <div class="sync-grid">
+          <!-- Primary: Supabase 3-Device Real-time Sync -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Supabase 3기기 실시간 동기화</h2>
+              <span id="cloudSyncBadge" class="sync-pill">미연결</span>
+            </div>
+            <p class="panel-note">
+              현재 PC · 개인 노트북 · 아이폰(PWA) · Scriptable 위젯이 <strong>같은 옷장과 실물 사진</strong>을 실시간으로 공유합니다.
+            </p>
+
+            <form id="cloudConfigForm" class="cloud-form">
+              <div class="form-group">
+                <label for="sbUrl">Supabase Project URL</label>
+                <input id="sbUrl" class="field-input" style="width:100%;" type="url" placeholder="https://xxxxx.supabase.co" autocomplete="off" />
+              </div>
+              <div class="form-group">
+                <label for="sbAnonKey">Supabase Publishable / Anon Key</label>
+                <input id="sbAnonKey" class="field-input" style="width:100%;" type="password" placeholder="eyJhbGciOiJIUzI1NiIs... 또는 sb_publishable_..." autocomplete="off" />
+              </div>
+              <div class="form-group">
+                <label for="sbSyncKey">내 옷장 동기화 코드 (8자 이상 비밀 키)</label>
+                <div class="input-with-btn">
+                  <input id="sbSyncKey" class="field-input" style="flex:1;" type="text" placeholder="예: closet-9k3m2p7x" autocomplete="off" />
+                  <button id="genSyncKeyBtn" type="button" class="ts-button secondary sm">자동 생성</button>
+                </div>
+              </div>
+              <div class="action-row" style="margin-bottom:0.85rem;">
+                <button type="submit" class="ts-button">연결 및 동기화</button>
+                <button id="syncNowBtn" type="button" class="ts-button secondary">지금 동기화</button>
+                <button id="disconnectCloudBtn" type="button" class="ts-button danger sm">연결 해제</button>
+              </div>
+            </form>
+
+            <p id="cloudSyncStatus" class="sync-status-line">
+              Supabase를 연결하면 옷 추가·수정·세탁 토글과 실물 사진이 자동으로 모든 기기에 반영됩니다.
+            </p>
+
+            <div id="multiDeviceTools" class="multi-device-box" hidden>
+              <div class="multi-device-title">다른 기기(노트북 · 아이폰) 1초 연결</div>
+              <p style="margin:0 0 0.65rem; font-size:0.82rem; color:var(--ink-muted);">
+                호스팅된 앱 주소에서 아래 링크를 복사해 노트북이나 아이폰에 보내 열면 별도 입력 없이 즉시 연결됩니다.
+              </p>
+              <div class="action-row">
+                <button id="copyMagicLinkBtn" type="button" class="ts-button secondary sm">다른 기기 연결 링크 복사</button>
+                <button id="downloadWidgetCloudBtn" type="button" class="ts-button secondary sm">Scriptable 설정 파일 저장</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Supabase 3-Minute Setup + Scriptable Guide -->
+          <div class="panel-warm">
+            <div class="panel-head">
+              <h2>무료 Supabase 연결 &amp; 위젯 설정 순서</h2>
+              <button id="copySqlBtn" type="button" class="ghost-btn" style="min-height:30px; padding:0.25rem 0.6rem; font-size:0.8rem;">SQL 복사</button>
+            </div>
+            <ol class="steps-ol">
+              <li><a href="https://supabase.com" target="_blank" rel="noopener" style="color:var(--indigo); font-weight:600;">supabase.com</a> 무료 프로젝트 생성 후 <strong>SQL Editor</strong>에 <code>supabase-setup.sql</code> 내용을 붙여넣고 <strong>Run</strong>을 누릅니다.</li>
+              <li><strong>Project Settings → API</strong>에서 <code>Project URL</code>과 <code>anon public</code> 키를 복사해 왼쪽에 입력하고 <strong>연결 및 동기화</strong>를 누릅니다.</li>
+              <li><code>weather-widget</code> 폴더를 GitHub Pages / Cloudflare Pages 등에 올린 뒤, 왼쪽의 <strong>다른 기기 연결 링크</strong>를 노트북과 아이폰 Safari에서 엽니다.</li>
+              <li>아이폰 위젯 연동: 왼쪽의 <strong>Scriptable 설정 파일 저장</strong>으로 받은 <code>wardrobe-cloud.json</code>과 <code>weather-outfit-widget.js</code>를 <strong>iCloud Drive → Scriptable</strong> 폴더에 넣으면 끝납니다.</li>
+            </ol>
+
+            <div style="margin-top:1.1rem; padding-top:0.9rem; border-top:1px solid var(--line);">
+              <label class="check-label">
+                <input type="checkbox" id="avoidYesterdayChk" checked />
+                어제 입은 옷 중복 추천 방지 (착용 기록 반영)
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Secondary: Local / iCloud Manual Backup & History -->
+        <div class="sync-grid" style="margin-top:0.25rem;">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>로컬 파일 · iCloud 수동 백업</h2>
+            </div>
+            <p class="panel-note">
+              클라우드 없이 오프라인으로만 쓰고 싶거나 백업본을 보관할 때 사용할 수 있습니다.
+            </p>
+            <div class="action-row" style="margin-bottom:0.75rem;">
+              <button id="linkFileBtn" type="button" class="ts-button secondary sm">로컬 JSON 파일 연결</button>
+              <button id="exportJsonBtn" type="button" class="ts-button secondary sm">Scriptable용 JSON 저장</button>
+              <button id="exportFullJsonBtn" type="button" class="ts-button secondary sm">사진 포함 백업</button>
+              <button id="importJsonBtn" type="button" class="ts-button secondary sm">JSON 불러오기</button>
+              <button id="resetSampleBtn" type="button" class="ts-button danger sm">샘플 옷장 복원</button>
+              <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+            </div>
+            <p id="linkedFileStatus" style="margin:0; font-size:0.82rem; color:var(--ink-muted);">
+              현재 브라우저 로컬 저장소에 백업 중입니다.
+            </p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>최근 착용 기록</h2>
+              <button id="clearHistoryBtn" type="button" class="ts-button secondary sm">기록 비우기</button>
+            </div>
+            <div id="historyList" class="history-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Add / Edit Garment Modal -->
+  <div id="itemModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-dialog">
+      <div class="panel-head">
+        <h2 id="modalTitle">새 옷 추가</h2>
+        <button id="closeModalBtn" type="button" class="ghost-btn" aria-label="닫기">닫기</button>
+      </div>
+      <form id="itemForm">
+        <input type="hidden" id="editItemId" />
+        <div class="modal-visual-preview">
+          <div id="photoPreview" class="photo-preview-stage"></div>
+          <div class="modal-visual-controls">
+            <div class="modal-visual-hint" id="visualPreviewHint">사진이 없으면 옷 종류와 색상에 맞춰 자동 일러스트가 그려집니다.</div>
+            <div class="action-row" style="margin-top:0.5rem;">
+              <label for="itemPhotoInput" class="ts-button secondary sm" style="margin:0; cursor:pointer;">사진 촬영 / 선택</label>
+              <input id="itemPhotoInput" type="file" accept="image/*" hidden />
+              <button type="button" id="removePhotoBtn" class="ts-button danger sm" style="display:none;">사진 제거</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="itemName">옷 이름</label>
+          <input id="itemName" class="field-input" style="width:100%;" type="text" required placeholder="예: 네이비 울코트" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="itemCategory">카테고리</label>
+            <select id="itemCategory" class="field-select" style="width:100%;">
+              <option value="outer">아우터</option>
+              <option value="top">상의</option>
+              <option value="bottom">하의</option>
+              <option value="shoes">신발</option>
+              <option value="acc">소품</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="itemSilhouette">그림 실루엣 (선택)</label>
+            <select id="itemSilhouette" class="field-select" style="width:100%;">
+              <option value="">이름으로 자동 감지</option>
+              <option value="long-padding">롱패딩</option>
+              <option value="short-padding">숏패딩</option>
+              <option value="coat">코트</option>
+              <option value="trench">트렌치코트</option>
+              <option value="windbreaker">바람막이/자켓</option>
+              <option value="blazer">블레이저</option>
+              <option value="cardigan">가디건</option>
+              <option value="turtleneck">터틀넥</option>
+              <option value="knit">니트/스웨터</option>
+              <option value="sweatshirt">맨투맨/후드</option>
+              <option value="shirt">긴팔 셔츠</option>
+              <option value="short-shirt">반팔 셔츠</option>
+              <option value="long-sleeve">긴팔 티</option>
+              <option value="tshirt">반팔 티</option>
+              <option value="slacks">슬랙스</option>
+              <option value="denim">데님/청바지</option>
+              <option value="chino">치노/면바지</option>
+              <option value="shorts">반바지</option>
+              <option value="derby">더비/구두</option>
+              <option value="loafer">로퍼</option>
+              <option value="boots">부츠</option>
+              <option value="sneakers">스니커즈</option>
+              <option value="scarf">머플러/스카프</option>
+              <option value="cap">볼캡/모자</option>
+              <option value="bag">가방</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="itemStyle">스타일</label>
+            <select id="itemStyle" class="field-select" style="width:100%;">
+              <option value="출근">출근</option>
+              <option value="캐주얼">캐주얼</option>
+              <option value="포멀">포멀</option>
+              <option value="운동">운동</option>
+              <option value="만능">만능</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="itemMinTemp">최저 (°C)</label>
+            <input id="itemMinTemp" class="field-input" style="width:100%;" type="number" min="-30" max="45" value="5" required />
+          </div>
+          <div class="form-group">
+            <label for="itemMaxTemp">최고 (°C)</label>
+            <input id="itemMaxTemp" class="field-input" style="width:100%;" type="number" min="-30" max="45" value="18" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>색상</label>
+          <div id="colorPalette" class="color-palette"></div>
+          <input type="hidden" id="itemColor" value="black" />
+        </div>
+        <div class="form-grid-2" style="margin-bottom:1rem;">
+          <label class="check-label">
+            <input type="checkbox" id="itemRainOk" checked />
+            비 오는 날 착용 가능
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="itemAvailable" checked />
+            현재 착용 가능
+          </label>
+        </div>
+        <div class="action-row" style="justify-content:flex-end;">
+          <button type="button" id="cancelModalBtn" class="ts-button secondary">취소</button>
+          <button type="submit" id="saveItemSubmitBtn" class="ts-button">옷 저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
+
+  <script src="js/outfit-engine.js"></script>
+  <script src="js/garment-illustrations.js"></script>
+  <script src="js/cloud-sync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

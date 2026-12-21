@@ -1,0 +1,18 @@
+{
+  "name": "오늘의 옷장",
+  "short_name": "오늘의 옷장",
+  "description": "날씨와 미세먼지에 맞춰 내 옷장에서 오늘의 코디를 고르고 아이폰 Scriptable 위젯과 동기화합니다.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5f3ee",
+  "theme_color": "#f5f3ee",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,309 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-21T00:00:00.000Z",
+  "settings": {
+    "mode": "auto",
+    "avoidYesterday": true,
+    "defaultCity": "seoul"
+  },
+  "history": [],
+  "items": [
+    {
+      "id": "outer-1",
+      "name": "블랙 롱패딩",
+      "category": "outer",
+      "minTemp": -20,
+      "maxTemp": 3,
+      "rainOk": true,
+      "color": "black",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "outer-2",
+      "name": "네이비 울코트",
+      "category": "outer",
+      "minTemp": -2,
+      "maxTemp": 9,
+      "rainOk": false,
+      "color": "navy",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "outer-3",
+      "name": "차콜 숏패딩",
+      "category": "outer",
+      "minTemp": -10,
+      "maxTemp": 6,
+      "rainOk": true,
+      "color": "charcoal",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "outer-4",
+      "name": "베이지 트렌치코트",
+      "category": "outer",
+      "minTemp": 10,
+      "maxTemp": 18,
+      "rainOk": true,
+      "color": "beige",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "outer-5",
+      "name": "카키 방수 바람막이",
+      "category": "outer",
+      "minTemp": 11,
+      "maxTemp": 21,
+      "rainOk": true,
+      "color": "khaki",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "outer-6",
+      "name": "네이비 블레이저",
+      "category": "outer",
+      "minTemp": 13,
+      "maxTemp": 21,
+      "rainOk": false,
+      "color": "navy",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "outer-7",
+      "name": "그레이 가디건",
+      "category": "outer",
+      "minTemp": 15,
+      "maxTemp": 22,
+      "rainOk": true,
+      "color": "gray",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "top-1",
+      "name": "아이보리 캐시미어 니트",
+      "category": "top",
+      "minTemp": -15,
+      "maxTemp": 12,
+      "rainOk": true,
+      "color": "cream",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "top-2",
+      "name": "블랙 터틀넥 니트",
+      "category": "top",
+      "minTemp": -15,
+      "maxTemp": 10,
+      "rainOk": true,
+      "color": "black",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "top-3",
+      "name": "그레이 기모 맨투맨",
+      "category": "top",
+      "minTemp": -10,
+      "maxTemp": 14,
+      "rainOk": true,
+      "color": "gray",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "top-4",
+      "name": "화이트 옥스포드 셔츠",
+      "category": "top",
+      "minTemp": 8,
+      "maxTemp": 24,
+      "rainOk": true,
+      "color": "white",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "top-5",
+      "name": "스카이블루 스트라이프 셔츠",
+      "category": "top",
+      "minTemp": 10,
+      "maxTemp": 25,
+      "rainOk": true,
+      "color": "blue",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "top-6",
+      "name": "네이비 긴팔 티셔츠",
+      "category": "top",
+      "minTemp": 12,
+      "maxTemp": 22,
+      "rainOk": true,
+      "color": "navy",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "top-7",
+      "name": "화이트 코튼 반팔티",
+      "category": "top",
+      "minTemp": 22,
+      "maxTemp": 40,
+      "rainOk": true,
+      "color": "white",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "top-8",
+      "name": "린넨 반팔 셔츠",
+      "category": "top",
+      "minTemp": 23,
+      "maxTemp": 40,
+      "rainOk": true,
+      "color": "beige",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "bottom-1",
+      "name": "차콜 울 슬랙스",
+      "category": "bottom",
+      "minTemp": -15,
+      "maxTemp": 14,
+      "rainOk": true,
+      "color": "charcoal",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "bottom-2",
+      "name": "블랙 슬랙스",
+      "category": "bottom",
+      "minTemp": 5,
+      "maxTemp": 26,
+      "rainOk": true,
+      "color": "black",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "bottom-3",
+      "name": "중청 스트레이트 데님",
+      "category": "bottom",
+      "minTemp": -10,
+      "maxTemp": 24,
+      "rainOk": true,
+      "color": "denim",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "bottom-4",
+      "name": "베이지 치노 팬츠",
+      "category": "bottom",
+      "minTemp": 8,
+      "maxTemp": 26,
+      "rainOk": false,
+      "color": "beige",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "bottom-5",
+      "name": "네이비 린넨 팬츠",
+      "category": "bottom",
+      "minTemp": 22,
+      "maxTemp": 40,
+      "rainOk": true,
+      "color": "navy",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "bottom-6",
+      "name": "블랙 나일론 반바지",
+      "category": "bottom",
+      "minTemp": 25,
+      "maxTemp": 40,
+      "rainOk": true,
+      "color": "black",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "shoes-1",
+      "name": "블랙 레더 더비슈즈",
+      "category": "shoes",
+      "minTemp": -15,
+      "maxTemp": 26,
+      "rainOk": false,
+      "color": "black",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "shoes-2",
+      "name": "고어텍스 블랙 스니커즈",
+      "category": "shoes",
+      "minTemp": -15,
+      "maxTemp": 35,
+      "rainOk": true,
+      "color": "black",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "shoes-3",
+      "name": "화이트 레더 스니커즈",
+      "category": "shoes",
+      "minTemp": 5,
+      "maxTemp": 35,
+      "rainOk": false,
+      "color": "white",
+      "style": "캐주얼",
+      "available": true
+    },
+    {
+      "id": "shoes-4",
+      "name": "브라운 로퍼",
+      "category": "shoes",
+      "minTemp": 8,
+      "maxTemp": 30,
+      "rainOk": false,
+      "color": "brown",
+      "style": "출근",
+      "available": true
+    },
+    {
+      "id": "acc-1",
+      "name": "캐시미어 그레이 머플러",
+      "category": "acc",
+      "minTemp": -20,
+      "maxTemp": 4,
+      "rainOk": true,
+      "color": "gray",
+      "style": "만능",
+      "available": true
+    },
+    {
+      "id": "acc-2",
+      "name": "블랙 볼캡",
+      "category": "acc",
+      "minTemp": 10,
+      "maxTemp": 40,
+      "rainOk": true,
+      "color": "black",
+      "style": "캐주얼",
+      "available": true
+    }
+  ]
+}
