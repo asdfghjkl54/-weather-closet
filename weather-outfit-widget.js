@@ -1437,6 +1437,7 @@ async function runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg) 
     alert.addAction("🧺 옷 세탁 중 상태 변경");
     alert.addAction("📱 비주얼 위젯 미리보기 (Medium)");
     alert.addAction("📱 비주얼 위젯 미리보기 (Large)");
+    alert.addAction("🔔 아침 브리핑 알림 지금 테스트");
     if (cloudCfg) alert.addAction("☁️ 클라우드에서 옷장 새로고침");
     alert.addCancelAction("닫기");
 
@@ -1485,7 +1486,14 @@ async function runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg) 
     } else if (choice === 4) {
       const w = await buildWidget(weather, rec, idx, "large", themeParam, wardrobe);
       await w.presentLarge();
-    } else if (choice === 5 && cloudCfg) {
+    } else if (choice === 5) {
+      await sendMorningBriefingNotification(wardrobe, weather, rec, idx);
+      const ok = new Alert();
+      ok.title = "알림 전송됨";
+      ok.message = "잠시 후 상단 알림 배너로 아침 외출 브리핑이 도착합니다!";
+      ok.addAction("확인");
+      await ok.presentAlert();
+    } else if (choice === 6 && cloudCfg) {
       const fresh = await fetchCloudWardrobe(cloudCfg);
       if (fresh) {
         wardrobe = fresh;
@@ -1497,14 +1505,43 @@ async function runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg) 
   }
 }
 
+async function sendMorningBriefingNotification(wardrobe, weather, rec, comboIdx) {
+  const combo = rec.combos[comboIdx || 0] || null;
+  const items = combo ? [combo.outer, combo.top, combo.bottom, combo.shoes].filter(Boolean) : [];
+  const life = summarizeLifestyle(weather, rec.mask);
+  const rainAnom = detectTodayRainAnomaly(wardrobe, weather);
+  const outfitLine = items.length ? items.map((i) => i.name).join(" + ") : "오늘 기온에 맞춰 가볍게 입으세요";
+
+  const title = rainAnom
+    ? `⚠️ [비 예보 이상] ${weather.city} ${Math.round(weather.temp)}° (${rainAnom.prevProb}%→${rainAnom.nowProb}%)`
+    : `🧥 오늘의 코디 · ${weather.city} ${Math.round(weather.temp)}° (체감 ${Math.round(weather.feelsLike)}°)`;
+
+  const body =
+    `추천: ${outfitLine}\n` +
+    `${rec.umbrella.icon} ${rec.umbrella.short} | ${rec.mask.icon} ${rec.mask.short} · 황사 ${life.yellow}\n` +
+    `아이 외출 ${life.kids} · 환기 ${life.vent} · 러닝 ${life.run}`;
+
+  const n = new Notification();
+  n.title = title;
+  n.body = body;
+  n.sound = "default";
+  n.openURL = PWA_APP_URL;
+  n.threadIdentifier = "today-coordi-morning-briefing";
+  await n.schedule();
+
+  return `${title}\n${body}`;
+}
+
 // -------------------- Main --------------------
 
 async function main() {
-  const rawParam = (args.widgetParameter || "auto").toLowerCase().trim();
+  const shortcutStr = String(args.shortcutParameter || (Array.isArray(args.plainTexts) ? args.plainTexts.join(",") : "") || "").toLowerCase();
+  const rawParam = (args.widgetParameter || shortcutStr || "auto").toLowerCase().trim();
   const parts = rawParam.split(",").map((s) => s.trim()).filter(Boolean);
   const themeParam = ["auto", "dark", "light"].includes(parts[0]) ? parts[0] : "auto";
   const modeOverride = parts.find((p) => ["work", "casual", "출근", "캐주얼"].includes(p)) || null;
   const forceFixed = parts.includes("fixed");
+  const isBriefing = parts.includes("briefing") || shortcutStr.includes("briefing") || config.runsWithSiri;
 
   const cloudCfg = await loadCloudConfig();
   const wardrobe = await loadWardrobe(cloudCfg);
@@ -1515,6 +1552,9 @@ async function main() {
     const sizeName = config.widgetFamily || "medium";
     const widget = await buildWidget(weather, rec, 0, sizeName, themeParam, wardrobe);
     Script.setWidget(widget);
+  } else if (isBriefing) {
+    const summaryText = await sendMorningBriefingNotification(wardrobe, weather, rec, 0);
+    if (Script.setShortcutOutput) Script.setShortcutOutput(summaryText);
   } else {
     await runInteractiveMenu(wardrobe, weather, rec, themeParam, cloudCfg);
   }

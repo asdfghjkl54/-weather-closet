@@ -444,6 +444,16 @@
                 <strong>내 위치</strong> 기능은 사용자가 눌렀을 때 1회만 현재 날씨 확인 용도로 사용되며, 백그라운드 위치 추적을 하지 않습니다. 전송되는 좌표도 약 1km 동네 단위로 근사 처리됩니다.
               </p>
             </div>
+
+            <details class="privacy-note-box" style="margin-top:0.7rem;">
+              <summary class="privacy-note-title" style="cursor:pointer; margin:0;">🔔 매일 아침 7시 아이폰 잠금화면 자동 브리핑 설정 (1분)</summary>
+              <ol class="steps-ol" style="margin-top:0.55rem; font-size:0.79rem;">
+                <li>아이폰 기본 <strong>단축어</strong> 앱 → 하단 <strong>자동화</strong> → 우측 상단 <strong>+</strong> → <strong>특정 시간</strong> 선택.</li>
+                <li>시간을 <strong>오전 7:00</strong>, 반복 <strong>매일</strong>, <strong>즉시 실행</strong> 선택 후 다음.</li>
+                <li><strong>새로운 빈 자동화</strong> → 동작 추가 → <strong>Scriptable</strong> 검색 → <strong>Run Script</strong> 선택.</li>
+                <li>Script에 <code>Weather-outfit-widget</code>, 화살표 펼쳐 <strong>Parameter</strong>에 <code>briefing</code>(또는 GPS 없이 고정 지역만 쓸 땐 <code>briefing,fixed</code>) 입력 → 완료!</li>
+              </ol>
+            </details>
           </div>
         </div>
 
