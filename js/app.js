@@ -59,6 +59,102 @@
     return JSON.parse(JSON.stringify(Engine.DEFAULT_WARDROBE));
   }
 
+  function getDefaultCitiesArray() {
+    return Object.entries(Engine.CITIES).map(([id, c]) => ({
+      id,
+      name: c.name,
+      sub: '기본 지역',
+      lat: c.lat,
+      lon: c.lon
+    }));
+  }
+
+  function getSavedCities() {
+    if (!Array.isArray(wardrobe.customCities) || wardrobe.customCities.length === 0) {
+      wardrobe.customCities = getDefaultCitiesArray();
+    }
+    return wardrobe.customCities;
+  }
+
+  function findCityById(id) {
+    const list = getSavedCities();
+    return list.find((c) => c.id === id) || list[0];
+  }
+
+  function renderCitySelect() {
+    const sel = $('citySelect');
+    if (!sel) return;
+    const list = getSavedCities();
+    const activeId = wardrobe.settings?.defaultCity || list[0]?.id || 'seoul';
+    sel.innerHTML = list
+      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
+      .join('');
+    sel.value = list.some((c) => c.id === activeId) ? activeId : list[0].id;
+  }
+
+  function renderSavedCitiesModalList() {
+    const listEl = $('savedCitiesList');
+    const countEl = $('savedCityCount');
+    if (!listEl) return;
+    const list = getSavedCities();
+    const activeId = $('citySelect')?.value;
+    if (countEl) countEl.textContent = list.length;
+
+    listEl.innerHTML = list
+      .map(
+        (c) => `
+        <div class="city-row ${c.id === activeId ? 'is-active' : ''}">
+          <div class="city-row-info">
+            <div class="city-row-name">${escapeHtml(c.name)}</div>
+            <div class="city-row-sub">${escapeHtml(c.sub || `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`)}</div>
+          </div>
+          <div class="action-row" style="gap:0.35rem; flex-shrink:0;">
+            <button type="button" class="ts-button secondary sm pick-city-btn" data-id="${escapeHtml(c.id)}">선택</button>
+            <button type="button" class="ts-button danger sm del-city-btn" data-id="${escapeHtml(c.id)}">삭제</button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  function openCityModal() {
+    $('citySearchInput').value = '';
+    $('citySearchResults').innerHTML = '';
+    $('gpsLabelInput').value = '';
+    renderSavedCitiesModalList();
+    $('cityModal').classList.add('open');
+    $('citySearchInput').focus();
+  }
+
+  function closeCityModal() {
+    $('cityModal').classList.remove('open');
+  }
+
+  function addCustomCity({ name, sub, lat, lon }) {
+    const list = getSavedCities();
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return;
+    const id = `city-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const entry = {
+      id,
+      name: cleanName,
+      sub: sub || `${Number(lat).toFixed(4)}, ${Number(lon).toFixed(4)}`,
+      lat: Math.round(Number(lat) * 10000) / 10000,
+      lon: Math.round(Number(lon) * 10000) / 10000
+    };
+    list.unshift(entry);
+    wardrobe.customCities = list;
+    wardrobe.settings = wardrobe.settings || {};
+    wardrobe.settings.defaultCity = entry.id;
+    renderCitySelect();
+    $('citySelect').value = entry.id;
+    renderSavedCitiesModalList();
+    saveWardrobe();
+    loadLiveWeather(false);
+    showToast(`"${entry.name}" 지역을 추가하고 날씨를 불러옵니다.`);
+  }
+
   function buildExportPayload(includeBase64Photos) {
     return {
       version: 1,
@@ -66,6 +162,7 @@
       settings: wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
       history: (wardrobe.history || []).slice(0, 30),
       forecastSnapshots: Providers ? Providers.loadForecastHistory() : {},
+      customCities: getSavedCities(),
       items: wardrobe.items.map((it) => {
         const copy = { ...it };
         if (!includeBase64Photos) delete copy.photo;
@@ -143,9 +240,11 @@
             updatedAt: remote.updatedAt || remote.data.updatedAt || new Date().toISOString(),
             settings: remote.data.settings || wardrobe.settings || { mode: 'auto', avoidYesterday: true, defaultCity: 'seoul' },
             history: Array.isArray(remote.data.history) ? remote.data.history : [],
+            customCities: Array.isArray(remote.data.customCities) && remote.data.customCities.length ? remote.data.customCities : getSavedCities(),
             items: remote.data.items
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(wardrobe));
+          renderCitySelect();
           renderAll();
           const t = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
           setCloudBadge('connected', '클라우드 연결됨');
@@ -225,7 +324,7 @@
         lon = pos.coords.longitude;
         cityName = '현재 위치';
       } else {
-        const c = Engine.CITIES[cityKey] || Engine.CITIES.seoul;
+        const c = findCityById(cityKey);
         lat = c.lat;
         lon = c.lon;
         cityName = c.name;
@@ -245,8 +344,8 @@
       renderAll();
     } catch (err) {
       console.warn('Live weather fallback:', err);
-      const fallbackCity = Engine.CITIES[cityKey]?.name || '서울';
-      const cCoords = Engine.CITIES[cityKey] || Engine.CITIES.seoul;
+      const cCoords = findCityById(cityKey);
+      const fallbackCity = cCoords?.name || '서울';
       currentWeather = { ...Engine.SCENARIOS.spring, city: `${fallbackCity} (샘플)`, lat: cCoords.lat, lon: cCoords.lon, isLive: false };
       $('weatherStatusLine').textContent = '네트워크 조회에 실패해 봄 일교차 샘플 날씨로 표시 중입니다.';
       renderAll();
@@ -302,8 +401,9 @@
   function renderScope() {
     const info = Engine.getWeatherInfo(currentWeather.weatherCode);
     const airEval = Providers ? Providers.evaluateAirAndLifestyle(currentWeather) : null;
-    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lat || 37.5665);
-    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lon || 126.9780);
+    const activeCityObj = findCityById($('citySelect')?.value || 'seoul');
+    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (activeCityObj?.lat || 37.5665);
+    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (activeCityObj?.lon || 126.9780);
     const astro = Astro ? Astro.getAstronomySnapshot(lat, lon, new Date()) : null;
     const anomalies = Array.isArray(currentWeather.rainAnomalies) ? currentWeather.rainAnomalies : [];
     const rec = currentRecommendation;
@@ -403,8 +503,9 @@
     const card = $('astroCard');
     const phaseEl = $('astroSkyPhaseText');
     if (!card || !Astro) return;
-    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lat || 37.5665);
-    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (Engine.CITIES[$('citySelect')?.value || 'seoul']?.lon || 126.9780);
+    const activeCityObj = findCityById($('citySelect')?.value || 'seoul');
+    const lat = typeof currentWeather.lat === 'number' ? currentWeather.lat : (activeCityObj?.lat || 37.5665);
+    const lon = typeof currentWeather.lon === 'number' ? currentWeather.lon : (activeCityObj?.lon || 126.9780);
     const a = Astro.getAstronomySnapshot(lat, lon, new Date());
 
     const skyKor = { dawn: '여명 (일출 무렵)', day: '낮 (태양 하늘 위)', dusk: '노을 (일몰 무렵)', night: '밤하늘' }[a.skyPhase] || '낮';
@@ -802,9 +903,7 @@
       b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     });
     $('avoidYesterdayChk').checked = wardrobe.settings?.avoidYesterday !== false;
-    if (wardrobe.settings?.defaultCity) {
-      $('citySelect').value = wardrobe.settings.defaultCity;
-    }
+    renderCitySelect();
   }
 
   // Modal & Form
@@ -938,8 +1037,130 @@
     $('jumpWidgetBtn').addEventListener('click', () => switchView('widget'));
     $('headerSyncPill').addEventListener('click', () => switchView('sync'));
 
-    // City, GPS, Refresh, Scenario
+    // City, Custom City Manager, GPS, Refresh, Scenario
     $('citySelect').addEventListener('change', () => loadLiveWeather(false));
+    $('manageCitiesBtn')?.addEventListener('click', openCityModal);
+    $('closeCityModalBtn')?.addEventListener('click', closeCityModal);
+    $('cityModal')?.addEventListener('click', (e) => {
+      if (e.target === $('cityModal')) closeCityModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && $('cityModal')?.classList.contains('open')) closeCityModal();
+    });
+
+    let lastSearchHits = [];
+    $('citySearchForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = ($('citySearchInput')?.value || '').trim();
+      if (!q || !Providers || !Providers.searchLocations) return;
+      const box = $('citySearchResults');
+      const btn = $('citySearchBtn');
+      btn.disabled = true;
+      btn.textContent = '검색 중...';
+      box.innerHTML = `<div style="font-size:0.8rem; color:var(--ink-muted);">"${escapeHtml(q)}" 지역 좌표를 찾는 중입니다...</div>`;
+      try {
+        lastSearchHits = await Providers.searchLocations(q);
+        if (lastSearchHits.length === 0) {
+          box.innerHTML = `<div style="font-size:0.8rem; color:var(--ink-muted);">검색 결과가 없습니다. 시/구/동 이름으로 다시 검색해 주세요.</div>`;
+        } else {
+          box.innerHTML = lastSearchHits
+            .map(
+              (h, idx) => `
+              <div class="city-row">
+                <div class="city-row-info">
+                  <div class="city-row-name">${escapeHtml(h.name)}</div>
+                  <div class="city-row-sub">${escapeHtml(h.sub)} (${h.lat.toFixed(3)}, ${h.lon.toFixed(3)})</div>
+                </div>
+                <button type="button" class="ts-button sm add-search-city-btn" data-idx="${idx}">+ 추가</button>
+              </div>
+            `
+            )
+            .join('');
+        }
+      } catch (err) {
+        box.innerHTML = `<div style="font-size:0.8rem; color:var(--signal-bad);">지역 검색 실패: ${escapeHtml(err.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '검색';
+      }
+    });
+
+    $('citySearchResults')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.add-search-city-btn');
+      if (!btn) return;
+      const hit = lastSearchHits[Number(btn.dataset.idx)];
+      if (!hit) return;
+      addCustomCity(hit);
+      closeCityModal();
+    });
+
+    $('saveGpsCityBtn')?.addEventListener('click', async () => {
+      if (!navigator.geolocation) {
+        showToast('이 브라우저에서는 GPS 위치를 사용할 수 없습니다.');
+        return;
+      }
+      const btn = $('saveGpsCityBtn');
+      btn.disabled = true;
+      btn.textContent = '위치 확인 중...';
+      try {
+        const pos = await new Promise((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 7000 })
+        );
+        const label = ($('gpsLabelInput')?.value || '').trim() || '내 현재 위치';
+        addCustomCity({
+          name: label,
+          sub: `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude
+        });
+        closeCityModal();
+      } catch (_) {
+        showToast('GPS 위치 권한을 허용해 주세요.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '현재 위치 저장';
+      }
+    });
+
+    $('savedCitiesList')?.addEventListener('click', (e) => {
+      const pickBtn = e.target.closest('.pick-city-btn');
+      if (pickBtn) {
+        const id = pickBtn.dataset.id;
+        $('citySelect').value = id;
+        closeCityModal();
+        loadLiveWeather(false);
+        return;
+      }
+      const delBtn = e.target.closest('.del-city-btn');
+      if (delBtn) {
+        const list = getSavedCities();
+        if (list.length <= 1) {
+          showToast('최소 1개 지역은 남아 있어야 합니다.');
+          return;
+        }
+        const target = list.find((c) => c.id === delBtn.dataset.id);
+        wardrobe.customCities = list.filter((c) => c.id !== delBtn.dataset.id);
+        if (wardrobe.settings?.defaultCity === delBtn.dataset.id) {
+          wardrobe.settings.defaultCity = wardrobe.customCities[0].id;
+        }
+        renderCitySelect();
+        renderSavedCitiesModalList();
+        saveWardrobe();
+        if (target) showToast(`"${target.name}" 지역을 삭제했습니다.`);
+      }
+    });
+
+    $('resetCitiesBtn')?.addEventListener('click', () => {
+      wardrobe.customCities = getDefaultCitiesArray();
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.defaultCity = 'seoul';
+      renderCitySelect();
+      renderSavedCitiesModalList();
+      saveWardrobe();
+      loadLiveWeather(false);
+      showToast('기본 8개 도시 목록으로 복원했습니다.');
+    });
+
     $('refreshWeatherBtn').addEventListener('click', () => loadLiveWeather(false));
     $('gpsBtn').addEventListener('click', () => loadLiveWeather(true));
     $('scenarioSelect').addEventListener('change', (e) => applyScenario(e.target.value));

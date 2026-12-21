@@ -30,16 +30,11 @@
     <div class="scope" aria-label="위치 및 새로고침 제어">
       <div class="scope-controls">
         <label for="citySelect" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;">도시</label>
-        <select id="citySelect" class="field-select" aria-label="도시 선택">
-          <option value="seoul">서울</option>
-          <option value="incheon">인천</option>
-          <option value="suwon">수원</option>
-          <option value="busan">부산</option>
-          <option value="daegu">대구</option>
-          <option value="daejeon">대전</option>
-          <option value="gwangju">광주</option>
-          <option value="jeju">제주</option>
-        </select>
+        <select id="citySelect" class="field-select" aria-label="지역 선택"></select>
+        <button id="manageCitiesBtn" class="ghost-btn" type="button" title="원하는 지역 추가 및 관리">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          지역 관리
+        </button>
         <button id="gpsBtn" class="ghost-btn" type="button" title="현재 GPS 위치로 조회">
           <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="4"/></svg>
           내 위치
@@ -495,6 +490,39 @@
           <button type="submit" id="saveItemSubmitBtn" class="ts-button">옷 저장하기</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Custom City Manager Modal -->
+  <div id="cityModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cityModalTitle">
+    <div class="modal-dialog">
+      <div class="panel-head">
+        <h2 id="cityModalTitle">내 지역 관리 (커스텀 지역)</h2>
+        <button id="closeCityModalBtn" type="button" class="ghost-btn" aria-label="닫기">닫기</button>
+      </div>
+
+      <form id="citySearchForm" class="form-group">
+        <label for="citySearchInput">지역 검색해서 추가 (동 · 구 · 시 · 해외 도시)</label>
+        <div class="input-with-btn">
+          <input id="citySearchInput" class="field-input" style="flex:1;" type="text" placeholder="예: 판교, 분당, 동탄, 해운대, 강릉, 도쿄" autocomplete="off" />
+          <button id="citySearchBtn" type="submit" class="ts-button sm">검색</button>
+        </div>
+      </form>
+      <div id="citySearchResults" class="city-results"></div>
+
+      <div class="city-gps-box">
+        <label for="gpsLabelInput" style="display:block; font-size:0.8rem; font-weight:630; color:var(--ink-muted); margin-bottom:0.35rem;">현재 GPS 위치를 별명으로 저장</label>
+        <div class="input-with-btn">
+          <input id="gpsLabelInput" class="field-input" style="flex:1;" type="text" placeholder="예: 집, 회사, 판교 사무실" autocomplete="off" />
+          <button id="saveGpsCityBtn" type="button" class="ts-button secondary sm">현재 위치 저장</button>
+        </div>
+      </div>
+
+      <div class="panel-head" style="margin-top:1rem; margin-bottom:0.55rem;">
+        <h3 style="margin:0; font-size:0.92rem; font-weight:650;">저장된 지역 (<span id="savedCityCount">0</span>)</h3>
+        <button id="resetCitiesBtn" type="button" class="ghost-btn" style="min-height:28px; padding:0.2rem 0.55rem; font-size:0.76rem;">기본 8개 도시 복원</button>
+      </div>
+      <div id="savedCitiesList" class="saved-cities-list"></div>
     </div>
   </div>
 

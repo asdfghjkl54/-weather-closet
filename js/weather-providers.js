@@ -945,6 +945,69 @@
     };
   }
 
+  // Korean-first free location search (OpenStreetMap Nominatim, CORS: *, supports KR neighborhoods & global cities)
+  async function searchLocations(query) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+
+    const url =
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ko&addressdetails=1&limit=8&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`지역 검색 HTTP ${res.status}`);
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return [];
+
+    const mapped = rows
+      .map((r) => {
+        const lat = Math.round(Number(r.lat) * 10000) / 10000;
+        const lon = Math.round(Number(r.lon) * 10000) / 10000;
+        const addr = r.address || {};
+        const cc = String(addr.country_code || '').toLowerCase();
+        // Exclude North Korea noise when searching South Korean names
+        if (cc === 'kp') return null;
+
+        const shortName =
+          r.name ||
+          addr.suburb ||
+          addr.borough ||
+          addr.city ||
+          addr.town ||
+          addr.county ||
+          q;
+
+        const parts = [
+          addr.city || addr.county || addr.town,
+          addr.borough || addr.suburb,
+          addr.state || addr.province,
+          cc !== 'kr' ? addr.country : ''
+        ].filter((p) => p && p !== shortName);
+
+        const uniqueParts = [...new Set(parts)];
+        const sub = uniqueParts.slice(0, 3).join(' · ') || String(r.display_name || '').slice(0, 42);
+
+        return {
+          name: shortName,
+          sub,
+          lat,
+          lon,
+          isKr: cc === 'kr'
+        };
+      })
+      .filter(Boolean);
+
+    // Sort South Korea results first, deduplicate nearby coords (~3km)
+    mapped.sort((a, b) => Number(b.isKr) - Number(a.isKr));
+    const dedup = [];
+    for (const item of mapped) {
+      const dup = dedup.some(
+        (d) => Math.abs(d.lat - item.lat) < 0.025 && Math.abs(d.lon - item.lon) < 0.025 && d.name === item.name
+      );
+      if (!dup) dedup.push(item);
+      if (dedup.length >= 6) break;
+    }
+    return dedup;
+  }
+
   global.WeatherProviders = {
     loadApiConfig,
     saveApiConfig,
@@ -954,6 +1017,7 @@
     latLonToKmaGrid,
     calcUsAqiFromPm,
     formatWindDir,
+    searchLocations,
     fetchMultiSourceWeather,
     fetchOpenMeteo,
     fetchYrMetNorway,
