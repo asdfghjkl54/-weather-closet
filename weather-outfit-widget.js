@@ -227,25 +227,40 @@ function saveWeatherCache(weather) {
 
 // -------------------- Location & Weather --------------------
 
-async function resolveLocation() {
+async function resolveLocation(wardrobe, forceFixed) {
+  // Resolve user's saved default city from Supabase-synced wardrobe.customCities
+  let savedFallback = FALLBACK_LOCATION;
+  if (wardrobe && Array.isArray(wardrobe.customCities) && wardrobe.customCities.length > 0) {
+    const defId = wardrobe.settings && wardrobe.settings.defaultCity;
+    const found = wardrobe.customCities.find((c) => c.id === defId) || wardrobe.customCities[0];
+    if (found && typeof found.lat === "number" && typeof found.lon === "number") {
+      savedFallback = { name: found.name || "내 지역", lat: found.lat, lon: found.lon };
+    }
+  }
+
+  if (forceFixed) return savedFallback;
+
   try {
     Location.setAccuracyToThreeKilometers();
     const loc = await Location.current();
-    let cityName = "현재 위치";
+    // Round to ~1km neighborhood precision for privacy
+    const lat = Math.round(loc.latitude * 100) / 100;
+    const lon = Math.round(loc.longitude * 100) / 100;
+    let cityName = savedFallback.name;
     try {
-      const geo = await Location.reverseGeocode(loc.latitude, loc.longitude);
+      const geo = await Location.reverseGeocode(lat, lon);
       if (geo && geo[0]) {
-        cityName = geo[0].locality || geo[0].subAdministrativeArea || geo[0].administrativeArea || "현재 위치";
+        cityName = geo[0].locality || geo[0].subAdministrativeArea || geo[0].administrativeArea || savedFallback.name;
       }
     } catch (_) {}
-    return { name: cityName, lat: loc.latitude, lon: loc.longitude };
+    return { name: cityName, lat, lon };
   } catch (_) {
-    return FALLBACK_LOCATION;
+    return savedFallback;
   }
 }
 
-async function fetchWeather() {
-  const loc = await resolveLocation();
+async function fetchWeather(wardrobe, cloudCfg, forceFixed) {
+  const loc = await resolveLocation(wardrobe, forceFixed);
   const weatherUrl =
     `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m` +
@@ -281,6 +296,17 @@ async function fetchWeather() {
       if (typeof t === "number") yrTemp = Math.round(t * 10) / 10;
     } catch (_) {}
 
+    let kmaData = null;
+    if (cloudCfg && cloudCfg.url) {
+      try {
+        const kReq = new Request(`${cloudCfg.url}/functions/v1/kma-weather?lat=${Number(loc.lat).toFixed(4)}&lon=${Number(loc.lon).toFixed(4)}`);
+        kReq.timeoutInterval = 6;
+        if (cloudCfg.anonKey) kReq.headers = { apikey: cloudCfg.anonKey };
+        const parsed = await kReq.loadJSON();
+        if (parsed && parsed.status === "ok") kmaData = parsed;
+      } catch (_) {}
+    }
+
     const cur = wData.current || {};
     const daily = wData.daily || {};
     const air = (aData && aData.current) || {};
@@ -289,16 +315,16 @@ async function fetchWeather() {
       city: loc.name,
       lat: loc.lat,
       lon: loc.lon,
-      temp: Math.round((cur.temperature_2m ?? 15) * 10) / 10,
+      temp: kmaData ? kmaData.temp : Math.round((cur.temperature_2m ?? 15) * 10) / 10,
       yrTemp,
-      feelsLike: Math.round((cur.apparent_temperature ?? cur.temperature_2m ?? 15) * 10) / 10,
-      minTemp: Math.round((daily.temperature_2m_min?.[0] ?? (cur.temperature_2m - 4)) * 10) / 10,
-      maxTemp: Math.round((daily.temperature_2m_max?.[0] ?? (cur.temperature_2m + 4)) * 10) / 10,
-      weatherCode: cur.weather_code ?? 0,
-      precipProb: daily.precipitation_probability_max?.[0] ?? 0,
-      precipMm: daily.precipitation_sum?.[0] ?? cur.precipitation ?? 0,
-      windSpeed: Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
-      windDir: cur.wind_direction_10m ?? null,
+      feelsLike: kmaData ? kmaData.feelsLike : Math.round((cur.apparent_temperature ?? cur.temperature_2m ?? 15) * 10) / 10,
+      minTemp: kmaData ? kmaData.minTemp : Math.round((daily.temperature_2m_min?.[0] ?? (cur.temperature_2m - 4)) * 10) / 10,
+      maxTemp: kmaData ? kmaData.maxTemp : Math.round((daily.temperature_2m_max?.[0] ?? (cur.temperature_2m + 4)) * 10) / 10,
+      weatherCode: kmaData ? kmaData.weatherCode : (cur.weather_code ?? 0),
+      precipProb: kmaData ? kmaData.precipProb : (daily.precipitation_probability_max?.[0] ?? 0),
+      precipMm: kmaData ? kmaData.precipMm : (daily.precipitation_sum?.[0] ?? cur.precipitation ?? 0),
+      windSpeed: kmaData ? kmaData.windSpeed : Math.round((cur.wind_speed_10m ?? 5) * 10) / 10,
+      windDir: kmaData && kmaData.windDir !== null ? kmaData.windDir : (cur.wind_direction_10m ?? null),
       pm10: Math.round((air.pm10 ?? 25) * 10) / 10,
       pm25: Math.round((air.pm2_5 ?? 12) * 10) / 10,
       usAqi: Math.round(air.us_aqi ?? 42),
@@ -1460,9 +1486,11 @@ async function main() {
   const parts = rawParam.split(",").map((s) => s.trim()).filter(Boolean);
   const themeParam = ["auto", "dark", "light"].includes(parts[0]) ? parts[0] : "auto";
   const modeOverride = parts.find((p) => ["work", "casual", "출근", "캐주얼"].includes(p)) || null;
+  const forceFixed = parts.includes("fixed");
 
   const cloudCfg = await loadCloudConfig();
-  const [wardrobe, weather] = await Promise.all([loadWardrobe(cloudCfg), fetchWeather()]);
+  const wardrobe = await loadWardrobe(cloudCfg);
+  const weather = await fetchWeather(wardrobe, cloudCfg, forceFixed);
   const rec = recommendOutfits(wardrobe, weather, modeOverride);
 
   if (config.runsInWidget) {
