@@ -1157,6 +1157,37 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
+.city-order-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.order-btn {
+  width: 24px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  font-size: 0.62rem;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.order-btn:hover:not(:disabled) {
+  background: var(--surface-warm);
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
+
+.order-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
 /* GPS Permission Help & Privacy Box */
 .gps-help-box {
   margin-top: 0.6rem;

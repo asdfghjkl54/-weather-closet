@@ -180,8 +180,12 @@
 
     listEl.innerHTML = list
       .map(
-        (c) => `
+        (c, idx) => `
         <div class="city-row ${c.id === activeId ? 'is-active' : ''}">
+          <div class="city-order-btns">
+            <button type="button" class="order-btn move-city-up" data-idx="${idx}" title="위로 이동" aria-label="위로 이동" ${idx === 0 ? 'disabled' : ''}>▲</button>
+            <button type="button" class="order-btn move-city-down" data-idx="${idx}" title="아래로 이동" aria-label="아래로 이동" ${idx === list.length - 1 ? 'disabled' : ''}>▼</button>
+          </div>
           <div class="city-row-info">
             <div class="city-row-name">${escapeHtml(c.name)}</div>
             <div class="city-row-sub">${escapeHtml(c.sub || `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`)}</div>
@@ -1247,6 +1251,32 @@
     });
 
     $('savedCitiesList')?.addEventListener('click', (e) => {
+      const upBtn = e.target.closest('.move-city-up');
+      if (upBtn) {
+        const idx = Number(upBtn.dataset.idx);
+        const list = getSavedCities();
+        if (idx > 0 && idx < list.length) {
+          [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+          wardrobe.customCities = list;
+          renderCitySelect();
+          renderSavedCitiesModalList();
+          saveWardrobe();
+        }
+        return;
+      }
+      const downBtn = e.target.closest('.move-city-down');
+      if (downBtn) {
+        const idx = Number(downBtn.dataset.idx);
+        const list = getSavedCities();
+        if (idx >= 0 && idx < list.length - 1) {
+          [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]];
+          wardrobe.customCities = list;
+          renderCitySelect();
+          renderSavedCitiesModalList();
+          saveWardrobe();
+        }
+        return;
+      }
       const pickBtn = e.target.closest('.pick-city-btn');
       if (pickBtn) {
         const id = pickBtn.dataset.id;
