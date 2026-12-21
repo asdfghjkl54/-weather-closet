@@ -98,6 +98,8 @@
   let linkedFileHandle = null;
   let pendingPhotoDataUrl = null;
   let pendingPhotoUrl = null;
+  let offeredPhotoCandidate = null; // { src, isDataUrl }
+  let userManuallyPickedColor = false;
   let lastFocusedEl = null;
   let cloudSyncTimer = null;
 
@@ -1110,6 +1112,7 @@
     pal.addEventListener('click', (e) => {
       const btn = e.target.closest('.color-swatch-btn');
       if (btn) {
+        userManuallyPickedColor = true;
         selectModalColor(btn.dataset.color);
         updatePhotoPreview();
       }
@@ -1121,12 +1124,140 @@
     document.querySelectorAll('#colorPalette .color-swatch-btn').forEach((b) => {
       b.classList.toggle('selected', b.dataset.color === colorKey);
     });
+    const lbl = $('selectedColorLabel');
+    if (lbl) {
+      lbl.textContent = Engine.COLOR_META[colorKey]?.label || colorKey;
+    }
+  }
+
+  function clearPhotoOffer() {
+    offeredPhotoCandidate = null;
+    const box = $('aiPhotoOfferBox');
+    if (box) {
+      box.hidden = true;
+      box.innerHTML = '';
+    }
+  }
+
+  function showPhotoOffer({ src, isDataUrl, message, searchQuery }) {
+    const box = $('aiPhotoOfferBox');
+    if (!box) return;
+    if (src) {
+      offeredPhotoCandidate = { src, isDataUrl: !!isDataUrl };
+      box.hidden = false;
+      box.innerHTML = `
+        <img src="${escapeHtml(src)}" alt="감지된 상품 사진" />
+        <div class="ai-photo-offer-body">
+          <div>${escapeHtml(message || '상품 사진을 찾았습니다. 이 사진을 옷장에 추가할까요?')}</div>
+          <div class="action-row" style="margin-top:0.35rem; gap:0.4rem;">
+            <button type="button" class="ts-button sm accept-offer-photo-btn">사진 추가</button>
+            <button type="button" class="ts-button secondary sm decline-offer-photo-btn">일러스트 유지</button>
+          </div>
+        </div>
+      `;
+    } else if (searchQuery) {
+      offeredPhotoCandidate = null;
+      const qEnc = encodeURIComponent(searchQuery);
+      box.hidden = false;
+      box.innerHTML = `
+        <div class="ai-photo-offer-body">
+          <div>자동으로 가져올 수 있는 공개 상품 사진이 없습니다. 사진도 함께 넣으시려면 아래에서 이미지를 저장해 첨부하세요.</div>
+          <div class="action-row" style="margin-top:0.35rem; gap:0.4rem;">
+            <a class="ts-button secondary sm" style="text-decoration:none;" href="https://search.shopping.naver.com/search/all?query=${qEnc}" target="_blank" rel="noopener">네이버 쇼핑에서 찾기</a>
+            <a class="ts-button secondary sm" style="text-decoration:none;" href="https://www.google.com/search?tbm=isch&q=${qEnc}" target="_blank" rel="noopener">구글 이미지 찾기</a>
+          </div>
+        </div>
+      `;
+    } else {
+      clearPhotoOffer();
+    }
+  }
+
+  // Samples the central 46% x 46% garment area of an uploaded photo and maps to closest COLOR_META key
+  function extractDominantGarmentColor(dataUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 64;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, size, size);
+          const start = Math.floor(size * 0.27);
+          const span = Math.floor(size * 0.46);
+          const pixels = ctx.getImageData(start, start, span, span).data;
+
+          let rSum = 0, gSum = 0, bSum = 0, cnt = 0;
+          let rAll = 0, gAll = 0, bAll = 0, cntAll = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2], a = pixels[i + 3];
+            if (a < 180) continue;
+            rAll += r; gAll += g; bAll += b; cntAll++;
+            // Skip near-pure studio white background if garment isn't purely white
+            if (!(r > 246 && g > 246 && b > 246)) {
+              rSum += r; gSum += g; bSum += b; cnt++;
+            }
+          }
+          const useAll = cnt < cntAll * 0.15;
+          const ar = useAll ? rAll / Math.max(1, cntAll) : rSum / Math.max(1, cnt);
+          const ag = useAll ? gAll / Math.max(1, cntAll) : gSum / Math.max(1, cnt);
+          const ab = useAll ? bAll / Math.max(1, cntAll) : bSum / Math.max(1, cnt);
+
+          let bestKey = 'black';
+          let bestDist = Infinity;
+          Object.entries(Engine.COLOR_META).forEach(([key, meta]) => {
+            const hex = String(meta.hex || '#1e293b').replace('#', '');
+            const n = parseInt(hex, 16);
+            const mr = (n >> 16) & 255, mg = (n >> 8) & 255, mb = n & 255;
+            const d = (ar - mr) ** 2 * 0.3 + (ag - mg) ** 2 * 0.59 + (ab - mb) ** 2 * 0.11;
+            if (d < bestDist) {
+              bestDist = d;
+              bestKey = key;
+            }
+          });
+          resolve(bestKey);
+        } catch (_) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
+    });
+  }
+
+  function detectColorFromText(text) {
+    const low = String(text || '').toLowerCase();
+    const rules = [
+      ['네이비|남색|navy', 'navy'],
+      ['화이트|흰색|백색|white', 'white'],
+      ['아이보리|크림|에크루|ivory|cream', 'cream'],
+      ['차콜|진회색|먹색|charcoal', 'charcoal'],
+      ['그레이|회색|멜란지|gray|grey', 'gray'],
+      ['베이지|샌드|오트밀|탄|beige', 'beige'],
+      ['브라운|갈색|카멜|초코|brown', 'brown'],
+      ['카키|khaki', 'khaki'],
+      ['올리브|olive', 'olive'],
+      ['데님|중청|연청|진청|청바지|인디고|denim', 'denim'],
+      ['블루|스카이|파랑|소라|blue', 'blue'],
+      ['버건디|와인|레드|자주|burgundy', 'burgundy'],
+      ['그린|초록|카키그린|green', 'green'],
+      ['핑크|분홍|pink', 'pink'],
+      ['블랙|검정|검은|black', 'black']
+    ];
+    for (const [pat, key] of rules) {
+      if (new RegExp(pat, 'i').test(low)) return key;
+    }
+    return null;
   }
 
   function openItemModal(item = null, triggerEl = null) {
     lastFocusedEl = triggerEl || document.activeElement;
     pendingPhotoDataUrl = item?.photo || null;
     pendingPhotoUrl = item?.photoUrl || null;
+    userManuallyPickedColor = !!item;
+    clearPhotoOffer();
     $('editItemId').value = item ? item.id : '';
     $('modalTitle').textContent = item ? '옷 정보 수정' : '새 옷 추가';
     $('itemName').value = item ? item.name : '';
@@ -1272,7 +1403,7 @@
     };
   }
 
-  function applyAnalyzedGarmentToForm(item, sourcePhotoDataUrl) {
+  function applyAnalyzedGarmentToForm(item, sourcePhotoDataUrl, originQuery) {
     if (!item) return;
     $('itemName').value = item.name || '';
     $('itemCategory').value = item.category || 'top';
@@ -1285,15 +1416,38 @@
 
     if (sourcePhotoDataUrl) {
       if (item.isTagPhoto) {
-        // Care label / price tag photo -> keep clean auto-illustration instead of tag photo
+        // Care label / price tag photo -> keep clean auto-illustration, ask if user wants to keep photo
         pendingPhotoDataUrl = null;
         pendingPhotoUrl = null;
+        showPhotoOffer({
+          src: sourcePhotoDataUrl,
+          isDataUrl: true,
+          message: '가격택·케어라벨 사진으로 인식했습니다. 자동 일러스트 대신 이 사진을 저장할까요?'
+        });
       } else {
+        // Actual garment photo -> ask/offer clearly if user wants to keep it or use illustration
         pendingPhotoDataUrl = sourcePhotoDataUrl;
         pendingPhotoUrl = null;
+        showPhotoOffer({
+          src: sourcePhotoDataUrl,
+          isDataUrl: true,
+          message: '촬영/선택한 실물 옷 사진이 자동 반영되었습니다. 일러스트로 바꾸려면 오른쪽 버튼을 누르세요.'
+        });
       }
-    } else if (item.imageUrl && !pendingPhotoDataUrl) {
-      pendingPhotoUrl = item.imageUrl;
+    } else if (item.imageUrl) {
+      // Found product photo from shopping mall URL or search grounding -> ask before adding!
+      showPhotoOffer({
+        src: item.imageUrl,
+        isDataUrl: false,
+        message: '상품 대표 사진을 찾았습니다! 이 사진을 옷장에 추가할까요?'
+      });
+    } else if (originQuery) {
+      showPhotoOffer({
+        src: null,
+        searchQuery: item.name || originQuery
+      });
+    } else {
+      clearPhotoOffer();
     }
 
     updatePhotoPreview();
@@ -1385,7 +1539,7 @@
 
     try {
       const item = await callAnalyzeGarmentApi({ mode: 'query', query: q });
-      applyAnalyzedGarmentToForm(item, null);
+      applyAnalyzedGarmentToForm(item, null, q);
       if (statusEl) {
         statusEl.className = 'ai-auto-status ok';
         statusEl.textContent = `✨ AI 자동 채우기 완료${item.materialNote ? ` · ${item.materialNote}` : ''}`;
@@ -1394,7 +1548,7 @@
     } catch (err) {
       console.warn('AI query fallback to local keywords:', err);
       const fallback = guessGarmentLocally(q);
-      applyAnalyzedGarmentToForm(fallback, null);
+      applyAnalyzedGarmentToForm(fallback, null, q);
       if (statusEl) {
         statusEl.className = 'ai-auto-status warn';
         statusEl.textContent = fallback.materialNote;
@@ -1829,10 +1983,51 @@
       }
     });
 
-    // Live SVG preview updates when editing name, category, silhouette
-    $('itemName').addEventListener('input', updatePhotoPreview);
+    // Live SVG preview & auto color keyword detection when editing name
+    $('itemName').addEventListener('input', () => {
+      if (!userManuallyPickedColor) {
+        const autoCol = detectColorFromText($('itemName').value);
+        if (autoCol) selectModalColor(autoCol);
+      }
+      updatePhotoPreview();
+    });
     $('itemCategory').addEventListener('change', updatePhotoPreview);
     $('itemSilhouette').addEventListener('change', updatePhotoPreview);
+
+    // Quick AI fill directly from typed garment name
+    $('aiFillFromNameBtn')?.addEventListener('click', () => {
+      const nameVal = ($('itemName')?.value || '').trim();
+      if (!nameVal) {
+        showToast('먼저 옷 이름을 입력해 주세요. (예: 네이비 울코트)');
+        $('itemName')?.focus();
+        return;
+      }
+      runAiQueryAnalysis(nameVal);
+    });
+
+    // Photo offer confirmation buttons (Accept / Keep Illustration)
+    $('aiPhotoOfferBox')?.addEventListener('click', (e) => {
+      if (e.target.closest('.accept-offer-photo-btn') && offeredPhotoCandidate) {
+        if (offeredPhotoCandidate.isDataUrl) {
+          pendingPhotoDataUrl = offeredPhotoCandidate.src;
+          pendingPhotoUrl = null;
+        } else {
+          pendingPhotoUrl = offeredPhotoCandidate.src;
+          pendingPhotoDataUrl = null;
+        }
+        clearPhotoOffer();
+        updatePhotoPreview();
+        showToast('상품 사진을 옷장에 추가했습니다.');
+        return;
+      }
+      if (e.target.closest('.decline-offer-photo-btn')) {
+        pendingPhotoDataUrl = null;
+        pendingPhotoUrl = null;
+        clearPhotoOffer();
+        updatePhotoPreview();
+        showToast('사진 대신 자동 옷 일러스트를 유지합니다.');
+      }
+    });
 
     // AI Smart Auto-Fill events (Photo / Care Tag & SKU / Mall URL)
     $('aiScanPhotoInput')?.addEventListener('change', async (e) => {
@@ -1870,6 +2065,15 @@
       try {
         pendingPhotoDataUrl = await resizeImageToDataUrl(file, 480);
         pendingPhotoUrl = null;
+        clearPhotoOffer();
+        // Auto-detect dominant garment color from center of photo (0.1s local canvas)
+        if (!userManuallyPickedColor) {
+          const detectedColor = await extractDominantGarmentColor(pendingPhotoDataUrl);
+          if (detectedColor) {
+            selectModalColor(detectedColor);
+            showToast(`사진에서 대표 색상(${Engine.COLOR_META[detectedColor]?.label || detectedColor})을 자동 선택했습니다.`);
+          }
+        }
         updatePhotoPreview();
       } catch (err) {
         showToast('사진을 불러오지 못했습니다.');

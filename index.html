@@ -439,6 +439,7 @@
             <button id="aiQueryBtn" type="button" class="ts-button secondary sm">자동 채우기</button>
           </div>
           <div id="aiAutoStatus" class="ai-auto-status">옷 사진, 가격택·케어라벨 사진, 품번 또는 쇼핑몰 링크를 넣으면 이름·종류·색상·적정 기온이 자동 입력됩니다.</div>
+          <div id="aiPhotoOfferBox" class="ai-photo-offer" hidden></div>
         </div>
 
         <div class="modal-visual-preview">
@@ -455,7 +456,10 @@
         </div>
 
         <div class="form-group">
-          <label for="itemName">옷 이름</label>
+          <div class="field-label-row">
+            <label for="itemName" style="margin:0;">옷 이름</label>
+            <button id="aiFillFromNameBtn" type="button" class="link-action-btn" title="입력한 이름으로 적정 기온·색상·실루엣 자동 반영">✨ 이름으로 기온·색상 AI 자동 반영</button>
+          </div>
           <input id="itemName" class="field-input" style="width:100%;" type="text" required placeholder="예: 네이비 울코트" />
         </div>
         <div class="form-grid-2">
@@ -513,16 +517,19 @@
             </select>
           </div>
           <div class="form-group">
-            <label for="itemMinTemp">최저 (°C)</label>
+            <label for="itemMinTemp">최저 (°C · 직접/AI)</label>
             <input id="itemMinTemp" class="field-input" style="width:100%;" type="number" min="-30" max="45" value="5" required />
           </div>
           <div class="form-group">
-            <label for="itemMaxTemp">최고 (°C)</label>
+            <label for="itemMaxTemp">최고 (°C · 직접/AI)</label>
             <input id="itemMaxTemp" class="field-input" style="width:100%;" type="number" min="-30" max="45" value="18" required />
           </div>
         </div>
         <div class="form-group">
-          <label>색상</label>
+          <div class="field-label-row">
+            <label style="margin:0;">색상 (직접 선택 · 사진/검색 자동 반영)</label>
+            <span id="selectedColorLabel" class="selected-color-label">블랙</span>
+          </div>
           <div id="colorPalette" class="color-palette"></div>
           <input type="hidden" id="itemColor" value="black" />
         </div>

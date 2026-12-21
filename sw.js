@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weather-closet-v13';
+const CACHE_NAME = 'weather-closet-v14';
 const ASSETS = [
   './',
   './index.html',

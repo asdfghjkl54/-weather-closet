@@ -182,7 +182,7 @@ async function resolveActiveFlashModel(apiKey: string): Promise<string> {
 
 async function callGemini(apiKey: string, parts: unknown[], useSearch = false) {
   const modelId = await resolveActiveFlashModel(apiKey);
-  const candidates = [...new Set([modelId, "gemini-flash-latest", "gemini-flash-lite-latest"])];
+  const candidates = [...new Set([modelId, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"])];
 
   let lastErr = "Gemini 호출 실패";
   for (const mid of candidates) {
@@ -205,9 +205,9 @@ async function callGemini(apiKey: string, parts: unknown[], useSearch = false) {
       body: JSON.stringify(body)
     });
 
-    if (res.status === 404) {
-      cachedModelId = null;
-      lastErr = `Model ${mid} not found (404)`;
+    if (res.status === 404 || res.status === 503 || res.status === 429) {
+      if (res.status === 404) cachedModelId = null;
+      lastErr = `Model ${mid} unavailable (HTTP ${res.status})`;
       continue;
     }
 
@@ -218,11 +218,18 @@ async function callGemini(apiKey: string, parts: unknown[], useSearch = false) {
 
     cachedModelId = mid;
     const json = await res.json();
-    const outText = (json?.candidates?.[0]?.content?.parts || [])
+    const cand = json?.candidates?.[0];
+    const outText = (cand?.content?.parts || [])
       .map((p: { text?: string }) => p.text || "")
       .join("\n");
     if (!outText) throw new Error("Gemini 응답이 비어 있습니다.");
-    return extractJsonObject(outText);
+
+    // Extract grounded source URLs (if search grounding returned a product page)
+    const groundedUrls = (cand?.groundingMetadata?.groundingChunks || [])
+      .map((ch: { web?: { uri?: string } }) => ch?.web?.uri)
+      .filter((u: unknown): u is string => typeof u === "string" && isSafePublicUrl(u));
+
+    return { parsed: extractJsonObject(outText), groundedUrls };
   }
 
   throw new Error(lastErr);
@@ -262,7 +269,7 @@ Deno.serve(async (req) => {
         { inline_data: { mime_type: mimeType, data: base64Data } }
       ];
 
-      const parsed = await callGemini(apiKey, parts, false);
+      const { parsed } = await callGemini(apiKey, parts, false);
       return new Response(JSON.stringify({ status: "ok", item: sanitizeResult(parsed) }), {
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
       });
@@ -291,12 +298,26 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Try Gemini with Google Search Grounding for SKU/product codes; fall back cleanly if unavailable
     let parsed: Record<string, unknown>;
+    let groundedUrls: string[] = [];
     try {
-      parsed = await callGemini(apiKey, [{ text: promptText }], !foundImage);
+      const r = await callGemini(apiKey, [{ text: promptText }], !foundImage);
+      parsed = r.parsed;
+      groundedUrls = r.groundedUrls || [];
     } catch (_) {
-      parsed = await callGemini(apiKey, [{ text: promptText }], false);
+      const r = await callGemini(apiKey, [{ text: promptText }], false);
+      parsed = r.parsed;
+    }
+
+    // If text search found grounded shopping pages, try grabbing og:image from the first reachable page
+    if (!foundImage && groundedUrls.length > 0) {
+      for (const gUrl of groundedUrls.slice(0, 2)) {
+        const meta = await fetchUrlMetadata(gUrl);
+        if (meta && meta.ogImage && isSafePublicUrl(meta.ogImage)) {
+          foundImage = meta.ogImage;
+          break;
+        }
+      }
     }
 
     return new Response(JSON.stringify({ status: "ok", item: sanitizeResult(parsed, foundImage) }), {

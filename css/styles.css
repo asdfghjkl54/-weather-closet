@@ -1715,6 +1715,61 @@ select:focus-visible {
   color: var(--signal-warn);
 }
 
+.ai-photo-offer {
+  margin-top: 0.55rem;
+  padding: 0.58rem 0.68rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid #bfd4e8;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.ai-photo-offer img {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.ai-photo-offer-body {
+  flex: 1;
+  min-width: 150px;
+  font-size: 0.77rem;
+  color: var(--ink);
+  line-height: 1.38;
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.link-action-btn {
+  font-size: 0.76rem;
+  font-weight: 630;
+  color: var(--indigo);
+  padding: 0;
+}
+
+.link-action-btn:hover {
+  text-decoration: underline;
+}
+
+.selected-color-label {
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--indigo);
+}
+
 .modal-visual-preview {
   display: flex;
   gap: 0.9rem;
