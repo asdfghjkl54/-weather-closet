@@ -913,52 +913,52 @@ async function resolveGarmentImage(item) {
 function getThemeColors(themeParam, weatherTheme) {
   if (themeParam === "light") {
     return {
-      grad: [new Color("#f6f5f1"), new Color("#eae7df")],
-      text: new Color("#1c1d1f"),
-      muted: new Color("#5b5e63"),
-      pillBg: new Color("#1c1d1f", 0.08),
-      pillWarnBg: new Color("#a65337", 0.14),
-      pillWarnText: new Color("#8c442c"),
-      pillOkBg: new Color("#2e5e4e", 0.13),
-      pillOkText: new Color("#23493c"),
-      tileBg: new Color("#ffffff", 0.82),
-      tileLeadBg: new Color("#ffffff", 0.92),
-      stageBg: new Color("#f6f5f1", 0.96)
+      grad: [new Color("#d5e0ec"), new Color("#e7edf4")],
+      text: new Color("#161616"),
+      muted: new Color("#4f5660"),
+      pillBg: new Color("#ffffff", 0.66),
+      pillWarnBg: new Color("#b85334", 0.16),
+      pillWarnText: new Color("#913d22"),
+      pillOkBg: new Color("#256450", 0.15),
+      pillOkText: new Color("#1c5240"),
+      tileBg: new Color("#ffffff", 0.62),
+      tileLeadBg: new Color("#ffffff", 0.72),
+      stageBg: new Color("#ffffff", 0.94)
     };
   }
   if (themeParam === "dark") {
     return {
-      grad: [new Color("#181a1d"), new Color("#24272c")],
-      text: new Color("#f8f7f4"),
-      muted: new Color("#b5b8bc"),
-      pillBg: new Color("#121417", 0.62),
-      pillWarnBg: new Color("#a65337", 0.92),
-      pillWarnText: new Color("#ffffff"),
-      pillOkBg: new Color("#2e5e4e", 0.88),
-      pillOkText: new Color("#ffffff"),
-      tileBg: new Color("#ffffff", 0.09),
-      tileLeadBg: new Color("#ffffff", 0.14),
-      stageBg: new Color("#f6f5f1", 0.95)
+      grad: [new Color("#0e1017"), new Color("#1a1d28")],
+      text: new Color("#ededed"),
+      muted: new Color("#c2c2c2"),
+      pillBg: new Color("#d4d4d4", 0.14),
+      pillWarnBg: new Color("#e68a63", 0.24),
+      pillWarnText: new Color("#ffd4bf"),
+      pillOkBg: new Color("#7ad3b2", 0.2),
+      pillOkText: new Color("#c5f2e0"),
+      tileBg: new Color("#d4d4d4", 0.1),
+      tileLeadBg: new Color("#d4d4d4", 0.14),
+      stageBg: new Color("#ffffff", 0.94)
     };
   }
   const palettes = {
-    sunny: [new Color("#33433f"), new Color("#52665f")],
-    rain: [new Color("#222830"), new Color("#37404a")],
-    snow: [new Color("#38404a"), new Color("#57626e")],
-    cloudy: [new Color("#363d44"), new Color("#525b63")]
+    sunny: [new Color("#294039"), new Color("#426358")],
+    rain: [new Color("#243448"), new Color("#3b5370")],
+    snow: [new Color("#435365"), new Color("#63778c")],
+    cloudy: [new Color("#473a49"), new Color("#69556a")]
   };
   return {
     grad: palettes[weatherTheme] || palettes.cloudy,
-    text: new Color("#faf9f6"),
-    muted: new Color("#f6f5f1", 0.78),
-    pillBg: new Color("#121417", 0.54),
-    pillWarnBg: new Color("#a65337", 0.92),
+    text: new Color("#ffffff"),
+    muted: new Color("#ededed", 0.8),
+    pillBg: new Color("#ffffff", 0.18),
+    pillWarnBg: new Color("#c45838", 0.88),
     pillWarnText: new Color("#ffffff"),
-    pillOkBg: new Color("#2e5e4e", 0.86),
+    pillOkBg: new Color("#256450", 0.84),
     pillOkText: new Color("#ffffff"),
-    tileBg: new Color("#121417", 0.34),
-    tileLeadBg: new Color("#121417", 0.44),
-    stageBg: new Color("#f6f5f1", 0.96)
+    tileBg: new Color("#ffffff", 0.14),
+    tileLeadBg: new Color("#ffffff", 0.19),
+    stageBg: new Color("#ffffff", 0.95)
   };
 }
 
@@ -966,8 +966,8 @@ function addPill(stack, text, colors, fontSize, tone) {
   const pill = stack.addStack();
   pill.backgroundColor =
     tone === "warn" ? colors.pillWarnBg : tone === "ok" ? colors.pillOkBg : colors.pillBg;
-  pill.cornerRadius = 5;
-  pill.setPadding(2.5, 6.5, 2.5, 6.5);
+  pill.cornerRadius = 10;
+  pill.setPadding(3, 8, 3, 8);
   const t = pill.addText(text);
   t.font = Font.semiboldSystemFont(fontSize || 10);
   t.textColor =
@@ -980,14 +980,14 @@ function addVisualTile(parent, item, visual, colors, opts) {
   tile.layoutVertically();
   tile.centerAlignContent();
   tile.backgroundColor = colors.tileBg;
-  tile.cornerRadius = opts.cornerRadius || 8;
+  tile.cornerRadius = opts.cornerRadius || 12;
   tile.setPadding(opts.padV || 5, opts.padH || 4, opts.padV || 5, opts.padH || 4);
   tile.spacing = opts.spacing || 3;
   if (opts.tileWidth) tile.size = new Size(opts.tileWidth, opts.tileHeight || 0);
 
   const stage = tile.addStack();
   stage.backgroundColor = colors.stageBg;
-  stage.cornerRadius = 6;
+  stage.cornerRadius = 8;
   stage.centerAlignContent();
   const stagePad = (visual.isPhoto && !visual.isCutout) ? 0 : 3;
   stage.setPadding(stagePad, stagePad, stagePad, stagePad);
@@ -1020,13 +1020,13 @@ function addLeadHorizontalTile(parent, item, visual, colors) {
   card.layoutHorizontally();
   card.centerAlignContent();
   card.backgroundColor = colors.tileLeadBg;
-  card.cornerRadius = 9;
-  card.setPadding(7, 9, 7, 9);
+  card.cornerRadius = 14;
+  card.setPadding(8, 10, 8, 10);
   card.spacing = 10;
 
   const stage = card.addStack();
   stage.backgroundColor = colors.stageBg;
-  stage.cornerRadius = 6;
+  stage.cornerRadius = 8;
   stage.centerAlignContent();
   const stagePad = (visual.isPhoto && !visual.isCutout) ? 0 : 4;
   stage.setPadding(stagePad, stagePad, stagePad, stagePad);
@@ -1171,47 +1171,47 @@ function drawWeatherBackground(weather, sizeName, themeParam) {
 
   const skyPairs = isLight
     ? {
-        thunder: ["#e0ded8", "#cbc8c0"],
-        rain: ["#eae8e2", "#d9d6ce"],
-        sleet: ["#eae9e5", "#d9d7d1"],
-        blizzard: ["#eeeeea", "#dfdfda"],
-        snow: ["#f3f2ee", "#e6e4de"],
-        dust: ["#f2eadc", "#e2d4bc"],
-        fog: ["#f0efe9", "#e2e0d9"],
-        cloudy: ["#eeece6", "#e0ddd5"],
-        "clear-night": ["#e5e4df", "#d7d5ce"],
-        dawn: ["#f4eee6", "#eaded2"],
-        dusk: ["#f1ebe5", "#e5d8ce"],
-        sunny: ["#f7f6f1", "#ece9e1"]
+        thunder: ["#d4dce8", "#e2e8f1"],
+        rain: ["#d5e0ec", "#e5ecf4"],
+        sleet: ["#d4dee8", "#e6edf4"],
+        blizzard: ["#d2dce8", "#e7edf5"],
+        snow: ["#dce4ee", "#edf1f7"],
+        dust: ["#e9dcc7", "#f5ede0"],
+        fog: ["#e0e4e6", "#eff1f2"],
+        cloudy: ["#ebd6e2", "#f3e7ee"],
+        "clear-night": ["#d6dcea", "#e6eaf3"],
+        dawn: ["#f4e4dc", "#f9eee8"],
+        dusk: ["#eedbe2", "#f5e8ed"],
+        sunny: ["#cfd9cd", "#e2e9e0"]
       }
     : themeParam === "dark"
       ? {
-          thunder: ["#131518", "#22252a"],
-          rain: ["#17191c", "#26292e"],
-          sleet: ["#1a1d21", "#2a2e33"],
-          blizzard: ["#1d2024", "#2c3036"],
-          snow: ["#1c1f23", "#2b2f35"],
-          dust: ["#25211a", "#352f24"],
-          fog: ["#202225", "#303338"],
-          cloudy: ["#1c1e21", "#2a2d32"],
-          "clear-night": ["#121418", "#202329"],
-          dawn: ["#232022", "#3b2f2c"],
-          dusk: ["#211e22", "#3a2c2a"],
-          sunny: ["#1a1c1f", "#282b30"]
+          thunder: ["#0e111a", "#181e2c"],
+          rain: ["#11151e", "#1e2634"],
+          sleet: ["#121720", "#202836"],
+          blizzard: ["#141922", "#232c3b"],
+          snow: ["#151a24", "#252e3d"],
+          dust: ["#1c1812", "#2c251b"],
+          fog: ["#17191d", "#262a30"],
+          cloudy: ["#18151d", "#282230"],
+          "clear-night": ["#0a0d14", "#161b29"],
+          dawn: ["#1b141e", "#5b3942"],
+          dusk: ["#17121c", "#54323f"],
+          sunny: ["#121817", "#1f2b28"]
         }
       : {
-          thunder: ["#13161b", "#262b33"],
-          rain: isNight ? ["#161a20", "#262c35"] : ["#222830", "#37404a"],
-          sleet: isNight ? ["#1a2028", "#2c3440"] : ["#2d3540", "#485360"],
-          blizzard: isNight ? ["#1e242c", "#313a46"] : ["#323a44", "#505a66"],
-          snow: isNight ? ["#1f252d", "#333c48"] : ["#38404a", "#57626e"],
-          dust: isNight ? ["#2e261b", "#473a29"] : ["#4e402c", "#766143"],
-          fog: isNight ? ["#252a30", "#3a4047"] : ["#495057", "#6c757c"],
-          cloudy: isNight ? ["#1b2027", "#2d343e"] : ["#363d44", "#525b63"],
-          "clear-night": ["#11141b", "#242a37"],
-          dawn: ["#2a262c", "#9e6c54"],
-          dusk: ["#242029", "#9c5d45"],
-          sunny: ["#33433f", "#52665f"]
+          thunder: ["#10131e", "#1f2538"],
+          rain: isNight ? ["#121620", "#21293a"] : ["#2b3c52", "#425975"],
+          sleet: isNight ? ["#141a24", "#253042"] : ["#354658", "#50667d"],
+          blizzard: isNight ? ["#181e28", "#2a3446"] : ["#3e4e60", "#5b6f85"],
+          snow: isNight ? ["#1a202b", "#2d3748"] : ["#475769", "#677a8f"],
+          dust: isNight ? ["#261f16", "#3c3123"] : ["#5b4934", "#7d6649"],
+          fog: isNight ? ["#1c2026", "#2e343d"] : ["#49525a", "#68737d"],
+          cloudy: isNight ? ["#191721", "#2b2638"] : ["#4e3f4d", "#6e5a6c"],
+          "clear-night": ["#0b0e17", "#191f33"],
+          dawn: ["#2a1d28", "#9c634e"],
+          dusk: ["#231926", "#955847"],
+          sunny: ["#294039", "#426358"]
         };
 
   const [topHex, botHex] = skyPairs[scene] || ["#33433f", "#52665f"];

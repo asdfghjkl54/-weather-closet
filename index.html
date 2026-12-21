@@ -3,101 +3,112 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f6f5f1" />
+  <meta id="themeColorMeta" name="theme-color" content="#cfd9cd" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="몇도룩" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>몇도룩 — 날씨 연동 비주얼 코디 및 아이폰 위젯</title>
-  <link rel="stylesheet" href="css/font.css?v=28" />
-  <link rel="stylesheet" href="css/styles.css?v=28" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Geist:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="css/font.css?v=29" />
+  <link rel="stylesheet" href="css/styles.css?v=29" />
 </head>
-<body>
+<body data-theme="light" data-atmosphere="sunny">
+  <!-- Full-Bleed Live Atmospheric Canvas & Horizon Glow -->
+  <canvas id="heroWeatherCanvas" class="ambient-scene-canvas" aria-hidden="true"></canvas>
+  <div class="ambient-glow-layer" aria-hidden="true"></div>
+
   <main class="ts-switchboard">
-    <!-- Title -->
-    <header class="title">
-      <div class="title-row">
+    <!-- Gradient Weather × Dimension Atmospheric Top Bar -->
+    <header class="atmo-topbar">
+      <div class="topbar-brand">
         <h1 class="ts-title">몇도룩</h1>
         <button id="headerSyncPill" type="button" class="sync-pill" title="클라우드 동기화 설정 열기">로컬 저장</button>
       </div>
-      <p class="title-sub" id="weatherStatusLine">실시간 기온·강수·미세먼지에 맞춰 내 옷장에서 조합합니다.</p>
-    </header>
 
-    <!-- Shared Scope Controls (City, GPS, Refresh) -->
-    <div class="scope" aria-label="위치 및 새로고침 제어">
-      <div class="scope-controls">
-        <label for="citySelect" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;">도시</label>
-        <select id="citySelect" class="field-select" aria-label="지역 선택"></select>
-        <button id="manageCitiesBtn" class="ghost-btn" type="button" title="원하는 지역 추가 및 관리">
-          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          지역 관리
-        </button>
-        <button id="gpsBtn" class="ghost-btn" type="button" title="현재 GPS 위치로 조회">
-          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="4"/></svg>
-          내 위치
-        </button>
-        <button id="refreshWeatherBtn" class="ghost-btn" type="button" title="날씨 다시 불러오기">
-          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          새로고침
+      <!-- Centered Frosted Location Pill (Gradient Weather Signature) -->
+      <div class="location-pill" aria-label="지역 선택 및 관리">
+        <label for="citySelect" class="sr-only">도시</label>
+        <select id="citySelect" class="location-select" aria-label="지역 선택"></select>
+        <button id="manageCitiesBtn" class="location-edit-btn" type="button" title="원하는 지역 추가 및 관리" aria-label="지역 관리">
+          <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </button>
       </div>
-    </div>
 
-    <!-- Live Animated Weather Hero Banner -->
-    <section class="weather-hero" aria-label="실시간 움직이는 날씨 배경" aria-live="polite">
-      <canvas id="heroWeatherCanvas" class="scene-canvas" aria-hidden="true"></canvas>
+      <!-- Circular Frosted Action Pills -->
+      <div class="topbar-actions" aria-label="위치, 새로고침, 화면 테마">
+        <button id="gpsBtn" class="icon-circle-btn" type="button" title="현재 GPS 위치로 조회" aria-label="내 위치">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="4"/></svg>
+        </button>
+        <button id="refreshWeatherBtn" class="icon-circle-btn" type="button" title="날씨 다시 불러오기" aria-label="새로고침">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <button id="themeModeToggleBtn" class="icon-circle-btn" type="button" title="자동 대기 / 다크 글래스 모드 전환" aria-label="화면 테마 전환" aria-pressed="false">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Open-Air Atmospheric Weather Hero (Gradient Weather Centered Display × Dimension Weight-500) -->
+    <section class="weather-hero" aria-label="실시간 날씨 요약" aria-live="polite">
       <div class="weather-hero-inner">
-        <div class="hero-left">
-          <div class="hero-city-row">
-            <span id="scopeCity" class="hero-city">서울</span>
-            <span id="heroWeatherBadge" class="hero-pill">--</span>
-            <span id="heroAnomalyPill" class="hero-pill anomaly" hidden>이상 · 갑작스런 비 예보</span>
-            <span id="heroCyclonePill" class="hero-pill anomaly" hidden>열대성 저기압 경보</span>
-          </div>
-          <div class="hero-temp-row">
-            <span id="scopeTemp" class="hero-temp">--°C</span>
-            <span id="scopeRange" class="hero-range">체감 --° · 최저 --° / 최고 --°</span>
-          </div>
+        <div id="heroWeatherIcon" class="hero-weather-icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="10"/><path d="M24 5v5M24 38v5M5 24h5M38 24h5M10.6 10.6l3.5 3.5M33.9 33.9l3.5 3.5M10.6 37.4l3.5-3.5M33.9 14.1l3.5-3.5"/></svg>
         </div>
-        <div class="hero-right">
-          <div id="scopeAir" class="hero-air">US AQI -- · 환경부 --</div>
-          <div id="heroWindMeta" class="hero-sub">습도 --% · 풍속 --km/h</div>
-          <div id="heroAstroLine" class="hero-astro">일출 --:-- · 일몰 --:-- · 달 위상 계산 중</div>
+        <div class="hero-temp-display">
+          <span id="scopeTemp" class="hero-temp">--°</span>
+        </div>
+        <div class="hero-condition-row">
+          <span id="scopeCity" class="hero-city">서울</span>
+          <span class="hero-dot" aria-hidden="true">·</span>
+          <span id="heroWeatherBadge" class="hero-condition">--</span>
+        </div>
+        <div id="scopeRange" class="hero-range">체감 --° · 최저 --° / 최고 --°</div>
+
+        <div class="hero-alert-pills">
+          <span id="heroAnomalyPill" class="hero-pill anomaly" hidden>이상 · 갑작스런 비 예보</span>
+          <span id="heroCyclonePill" class="hero-pill anomaly" hidden>열대성 저기압 경보</span>
+        </div>
+
+        <div class="hero-telemetry-glass">
+          <span id="scopeAir" class="hero-telemetry-item">US AQI -- · 환경부 --</span>
+          <span class="hero-telemetry-sep" aria-hidden="true"></span>
+          <span id="heroWindMeta" class="hero-telemetry-item">습도 --% · 풍속 --km/h</span>
+          <span class="hero-telemetry-sep" aria-hidden="true"></span>
+          <span id="heroAstroLine" class="hero-telemetry-item">일출 --:-- · 일몰 --:--</span>
+        </div>
+
+        <div class="hero-toolbar-row">
+          <p class="title-sub" id="weatherStatusLine">실시간 기온·강수·미세먼지에 맞춰 내 옷장에서 조합합니다.</p>
+          <div class="scenario-bar">
+            <label for="scenarioSelect" class="sr-only">날씨 시뮬레이션 조건</label>
+            <select id="scenarioSelect" class="scenario-pill-select" aria-label="날씨 조건">
+              <option value="live">실시간 날씨</option>
+              <option value="rain">시뮬레이션: 비 오는 날 (85%)</option>
+              <option value="spring">시뮬레이션: 일교차 큰 봄</option>
+              <option value="sunset">시뮬레이션: 일몰 · 노을빛</option>
+              <option value="clearNight">시뮬레이션: 맑은 밤 · 별빛</option>
+              <option value="fog">시뮬레이션: 안개 · 흐림</option>
+              <option value="snow">시뮬레이션: 눈 · 눈보라 (-2°C)</option>
+              <option value="thunder">시뮬레이션: 천둥번개 · 호우</option>
+              <option value="typhoon">시뮬레이션: 태풍 · 열대성 저기압 (982hPa)</option>
+              <option value="windy">시뮬레이션: 강풍 · 바람결</option>
+              <option value="suddenRain">시뮬레이션: 갑작스런 비 예보 (이상)</option>
+              <option value="dust">시뮬레이션: 미세먼지 · 황사 최악</option>
+              <option value="cold">시뮬레이션: 한파 (-6°C)</option>
+              <option value="heat">시뮬레이션: 폭염 (33°C)</option>
+            </select>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Tools (View Switcher immediately above content + Shared Scenario Selector) -->
-    <nav class="tools" aria-label="작업 화면 전환">
-      <div class="view-tabs" role="tablist">
-        <button class="view-tab" role="tab" aria-selected="true" aria-controls="view-home" data-view="home">오늘 코디</button>
-        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-closet" data-view="closet">내 옷장 (<span id="tabClosetCount">0</span>)</button>
-        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-widget" data-view="widget">위젯 미리보기</button>
-        <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">설정 · 공유</button>
-      </div>
-      <div class="scenario-bar">
-        <label for="scenarioSelect">날씨 조건</label>
-        <select id="scenarioSelect" class="field-select">
-          <option value="live">실시간 날씨</option>
-          <option value="typhoon">시뮬레이션: 태풍 · 열대성 저기압 (982hPa)</option>
-          <option value="sunset">시뮬레이션: 일몰 · 노을빛</option>
-          <option value="clearNight">시뮬레이션: 맑은 밤 · 별빛</option>
-          <option value="fog">시뮬레이션: 안개 · 실안개</option>
-          <option value="windy">시뮬레이션: 강풍 · 바람결</option>
-          <option value="suddenRain">시뮬레이션: 갑작스런 비 예보 (이상)</option>
-          <option value="snow">시뮬레이션: 눈 · 눈보라 (-2°C)</option>
-          <option value="rain">시뮬레이션: 비 오는 날 (85%)</option>
-          <option value="thunder">시뮬레이션: 천둥번개 · 호우</option>
-          <option value="dust">시뮬레이션: 미세먼지 · 황사 최악</option>
-          <option value="cold">시뮬레이션: 한파 (-6°C)</option>
-          <option value="spring">시뮬레이션: 일교차 큰 봄</option>
-          <option value="heat">시뮬레이션: 폭염 (33°C)</option>
-        </select>
-      </div>
-    </nav>
+    <div class="dusk-accent-rule" aria-hidden="true"></div>
 
     <!-- Work Views -->
     <div class="work">
@@ -187,6 +198,7 @@
                 </div>
                 <button id="saveCommuteHoursBtn" type="button" class="ts-button sm">저장</button>
               </div>
+              <div id="commuteCurveWrap" class="commute-curve-wrap" aria-hidden="true"></div>
               <div id="commuteTimelineGrid" class="commute-grid"></div>
               <p id="commuteTimelineSummary" class="commute-summary">시간별 기온 변화를 계산하는 중입니다.</p>
             </div>
@@ -746,6 +758,28 @@
     </div>
   </main>
 
+  <!-- Detached Floating Frosted Pill Navigation (Dimension × Gradient Weather Signature) -->
+  <nav class="floating-nav" aria-label="작업 화면 전환">
+    <div class="view-tabs" role="tablist">
+      <button class="view-tab" role="tab" aria-selected="true" aria-controls="view-home" data-view="home">
+        <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+        <span class="tab-label">오늘 코디</span>
+      </button>
+      <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-closet" data-view="closet">
+        <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a2 2 0 1 0-2-2"/><path d="M12 5v2l8.5 5.2a1.5 1.5 0 0 1-.8 2.8H4.3a1.5 1.5 0 0 1-.8-2.8L12 7"/><path d="M5 15v5h14v-5"/></svg>
+        <span class="tab-label">내 옷장 <em class="tab-count">(<span id="tabClosetCount">0</span>)</em></span>
+      </button>
+      <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-widget" data-view="widget">
+        <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/></svg>
+        <span class="tab-label">위젯</span>
+      </button>
+      <button class="view-tab" role="tab" aria-selected="false" aria-controls="view-sync" data-view="sync">
+        <svg class="mono-icon sm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        <span class="tab-label">설정</span>
+      </button>
+    </div>
+  </nav>
+
   <!-- Add / Edit Garment Modal -->
   <div id="itemModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-dialog">
@@ -941,12 +975,12 @@
 
   <div id="toast" class="status-banner" role="status" aria-live="polite"></div>
 
-  <script src="js/outfit-engine.js?v=28"></script>
-  <script src="js/astronomy.js?v=28"></script>
-  <script src="js/weather-providers.js?v=28"></script>
-  <script src="js/weather-scene.js?v=28"></script>
-  <script src="js/garment-illustrations.js?v=28"></script>
-  <script src="js/cloud-sync.js?v=28"></script>
-  <script src="js/app.js?v=28"></script>
+  <script src="js/outfit-engine.js?v=29"></script>
+  <script src="js/astronomy.js?v=29"></script>
+  <script src="js/weather-providers.js?v=29"></script>
+  <script src="js/weather-scene.js?v=29"></script>
+  <script src="js/garment-illustrations.js?v=29"></script>
+  <script src="js/cloud-sync.js?v=29"></script>
+  <script src="js/app.js?v=29"></script>
 </body>
 </html>

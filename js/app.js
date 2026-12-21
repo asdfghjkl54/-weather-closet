@@ -9,6 +9,14 @@
   const Cloud = window.CloudSync;
   const STORAGE_KEY = 'weather_closet_data_v1';
   const SHARE_MODE_KEY = 'weather_closet_share_mode_v1';
+  const SURFACE_THEME_KEY = 'weather_closet_surface_theme_v1';
+  let surfaceThemeMode = (() => {
+    try {
+      return localStorage.getItem(SURFACE_THEME_KEY) === 'dark' ? 'dark' : 'auto';
+    } catch (_) {
+      return 'auto';
+    }
+  })();
 
   const isShareMode = (() => {
     try {
@@ -639,6 +647,8 @@
     if (resetBtn) resetBtn.hidden = !activeTimelineSlotId;
     if (summaryEl) summaryEl.textContent = tl.summary;
 
+    renderCommuteCurve(tl.slots);
+
     grid.innerHTML = tl.slots
       .map((s) => {
         const wInfo = Engine.getWeatherInfo(s.weatherCode);
@@ -654,11 +664,127 @@
               <span class="commute-feels">체감 ${Math.round(s.feelsLike)}° · ${wInfo.label}</span>
             </div>
             <span class="commute-action-chip tone-${s.layerTone}">${escapeHtml(s.layerAction)}</span>
-            ${s.isRainy ? `<span class="commute-rain-note">☂️ 강수 ${Math.round(s.precipProb)}%</span>` : ''}
+            ${s.isRainy ? `<span class="commute-rain-note">강수 ${Math.round(s.precipProb)}%</span>` : ''}
           </button>
         `;
       })
       .join('');
+  }
+
+  function renderCommuteCurve(slots) {
+    const wrap = $('commuteCurveWrap');
+    if (!wrap) return;
+    if (!Array.isArray(slots) || slots.length < 2) {
+      wrap.innerHTML = '';
+      return;
+    }
+    const temps = slots.map((s) => Math.round(s.temp));
+    const minT = Math.min(...temps);
+    const maxT = Math.max(...temps);
+    const span = Math.max(4, maxT - minT);
+    const W = 360;
+    const H = 74;
+    const padX = 56;
+    const stepX = (W - padX * 2) / Math.max(1, slots.length - 1);
+
+    const pts = slots.map((s, idx) => {
+      const t = Math.round(s.temp);
+      const x = padX + idx * stepX;
+      const norm = (t - minT) / span;
+      const y = 52 - norm * 24;
+      return { x, y, t, label: `${s.label} ${s.timeLabel}`, selected: activeTimelineSlotId === s.id };
+    });
+
+    let pathD = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const cx = (p0.x + p1.x) / 2;
+      pathD += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+    }
+    const areaD = `${pathD} L ${pts[pts.length - 1].x} ${H - 4} L ${pts[0].x} ${H - 4} Z`;
+
+    wrap.innerHTML = `
+      <svg class="commute-curve-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="commuteAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--atmo-accent)" stop-opacity="0.24" />
+            <stop offset="100%" stop-color="var(--atmo-accent)" stop-opacity="0.01" />
+          </linearGradient>
+        </defs>
+        <path d="${areaD}" fill="url(#commuteAreaGrad)" />
+        <path d="${pathD}" fill="none" stroke="var(--atmo-accent)" stroke-width="2.2" stroke-linecap="round" />
+        ${pts
+          .map(
+            (p) => `
+          <text x="${p.x}" y="13" text-anchor="middle" font-size="9.5" fill="var(--ink-muted)" font-weight="500">${escapeHtml(p.label)}</text>
+          <circle cx="${p.x}" cy="${p.y}" r="${p.selected ? 4.5 : 3.5}" fill="var(--atmo-accent)" stroke="var(--ink-inverse)" stroke-width="1.6" />
+          <text x="${p.x}" y="${p.y + 15}" text-anchor="middle" font-size="11" fill="var(--ink)" font-weight="600">${p.t}°</text>
+        `
+          )
+          .join('')}
+      </svg>
+    `;
+  }
+
+  function getHeroWeatherGlyph(sceneType) {
+    if (['rain', 'heavy-rain', 'drizzle', 'sleet'].includes(sceneType)) {
+      return {
+        tone: 'tone-rain',
+        svg: '<svg viewBox="0 0 48 48"><path d="M15 29h19a8 8 0 0 0 1-15.9A11 11 0 0 0 13.7 16 7 7 0 0 0 15 29Z"/><path d="M18 35l-2 5M25 35l-2 5M32 35l-2 5"/></svg>'
+      };
+    }
+    if (['thunder', 'typhoon'].includes(sceneType)) {
+      return {
+        tone: 'tone-storm',
+        svg: '<svg viewBox="0 0 48 48"><path d="M15 27h19a8 8 0 0 0 1-15.9A11 11 0 0 0 13.7 14 7 7 0 0 0 15 27Z"/><path d="M25 27l-5 8h6l-3 7"/></svg>'
+      };
+    }
+    if (['snow', 'blizzard'].includes(sceneType)) {
+      return {
+        tone: 'tone-snow',
+        svg: '<svg viewBox="0 0 48 48"><path d="M15 28h19a8 8 0 0 0 1-15.9A11 11 0 0 0 13.7 15 7 7 0 0 0 15 28Z"/><circle cx="17" cy="35" r="1.6" fill="currentColor" stroke="none"/><circle cx="24" cy="38" r="1.6" fill="currentColor" stroke="none"/><circle cx="31" cy="35" r="1.6" fill="currentColor" stroke="none"/></svg>'
+      };
+    }
+    if (sceneType === 'clear-night') {
+      return {
+        tone: 'tone-night',
+        svg: '<svg viewBox="0 0 48 48"><path d="M34.5 29.5A13.5 13.5 0 0 1 18.5 13.5a13.5 13.5 0 1 0 16 16Z"/><path d="M33 11v4M31 13h4"/></svg>'
+      };
+    }
+    if (sceneType === 'cloudy' || sceneType === 'fog') {
+      return {
+        tone: 'tone-cloud',
+        svg: '<svg viewBox="0 0 48 48"><path d="M14 33h21a8.5 8.5 0 0 0 1.2-16.9A11.5 11.5 0 0 0 13.6 19 7.5 7.5 0 0 0 14 33Z"/></svg>'
+      };
+    }
+    if (sceneType === 'partly-cloudy' || sceneType === 'dawn' || sceneType === 'dusk') {
+      return {
+        tone: 'tone-sun',
+        svg: '<svg viewBox="0 0 48 48"><circle cx="19" cy="18" r="6"/><path d="M19 7v3M8 18h3M11.2 10.2l2.1 2.1M26.8 10.2l-2.1 2.1"/><path d="M18 35h17a7 7 0 0 0 .8-13.9A9.5 9.5 0 0 0 17.5 23a6 6 0 0 0 .5 12Z"/></svg>'
+      };
+    }
+    if (sceneType === 'dust') {
+      return {
+        tone: 'tone-dust',
+        svg: '<svg viewBox="0 0 48 48"><path d="M9 19h22a4 4 0 1 0-4-4M9 26h28a4 4 0 1 1-4 4M9 33h18"/></svg>'
+      };
+    }
+    return {
+      tone: 'tone-sun',
+      svg: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="9.5"/><path d="M24 6v4.5M24 37.5V42M6 24h4.5M37.5 24H42M11.3 11.3l3.2 3.2M33.5 33.5l3.2 3.2M11.3 36.7l3.2-3.2M33.5 14.5l3.2-3.2"/></svg>'
+    };
+  }
+
+  function updateThemeToggleButtonUI() {
+    const btn = $('themeModeToggleBtn');
+    if (!btn) return;
+    const isDarkLocked = surfaceThemeMode === 'dark';
+    btn.setAttribute('aria-pressed', String(isDarkLocked));
+    btn.title = isDarkLocked ? '다크 글래스 고정 중 (누르면 자동 대기로 전환)' : '실시간 자동 대기 모드 (누르면 다크 글래스로 전환)';
+    btn.innerHTML = isDarkLocked
+      ? '<svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+      : '<svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
   }
 
   function renderScope() {
@@ -672,7 +798,7 @@
     const rec = currentRecommendation;
 
     $('scopeCity').textContent = currentWeather.city || '서울';
-    $('scopeTemp').textContent = `${Math.round(currentWeather.temp)}°C`;
+    $('scopeTemp').textContent = `${Math.round(currentWeather.temp)}°`;
     $('scopeRange').textContent = `체감 ${Math.round(currentWeather.feelsLike)}° · 최저 ${Math.round(currentWeather.minTemp)}° / 최고 ${Math.round(currentWeather.maxTemp)}°`;
     if ($('heroWeatherBadge')) {
       const srcSuffix = currentWeather.primarySourceName ? ` · ${currentWeather.primarySourceName}` : '';
@@ -698,10 +824,10 @@
     }
     const uvEval = Providers && Providers.evaluateUvIndex ? Providers.evaluateUvIndex(currentWeather) : null;
     if (airEval) {
-      $('scopeAir').textContent = `US AQI ${airEval.usAqi.value} (${airEval.usAqi.short}) · 환경부 ${airEval.korea.label} · 황사 ${airEval.dust}`;
+      $('scopeAir').textContent = `US AQI ${airEval.usAqi.value} (${airEval.usAqi.short}) · 환경부 ${airEval.korea.label}`;
       const condStr = `${info.label} · 습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h`;
       $('weatherConditionText').textContent = condStr;
-      const uvHeroPart = uvEval ? ` · UV ${uvEval.current} (${uvEval.label})` : '';
+      const uvHeroPart = uvEval ? ` · UV ${uvEval.current}` : '';
       if ($('heroWindMeta')) $('heroWindMeta').textContent = `습도 ${Math.round(currentWeather.humidity || 50)}% · ${airEval.windDirText} ${Math.round(currentWeather.windSpeed || 5)}km/h · 강수 ${Math.round(currentWeather.precipProb || 0)}%${uvHeroPart}`;
     } else {
       $('scopeAir').textContent = `미세먼지 ${rec.mask.gradeText} (PM10 ${Math.round(currentWeather.pm10)} · PM2.5 ${Math.round(currentWeather.pm25)})`;
@@ -712,9 +838,43 @@
       $('heroAstroLine').textContent =
         `일출 ${astro.sun.sunriseText} · 일몰 ${astro.sun.sunsetText} · ${astro.moon.name} ${astro.moon.illumination}%`;
     }
-    if (Scene && $('heroWeatherCanvas')) {
-      Scene.mount($('heroWeatherCanvas'), { ...currentWeather, lat, lon }, 'editorial');
+
+    // Apply live Atmospheric Glassmorphism theme (Gradient Weather pastel day / Dimension Dusk dark)
+    const enrichedWeather = { ...currentWeather, lat, lon };
+    if (Scene && Scene.getAtmosphereSpec) {
+      const spec = Scene.getAtmosphereSpec(enrichedWeather, surfaceThemeMode);
+      const prevTheme = document.body.dataset.theme;
+      if (prevTheme && prevTheme !== spec.theme) {
+        document.body.classList.add('is-theme-switching');
+      }
+      document.documentElement.dataset.theme = spec.theme;
+      document.body.dataset.theme = spec.theme;
+      document.body.dataset.atmosphere = spec.sceneType;
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty('--atmo-page-bg', spec.pageBg);
+      rootStyle.setProperty('--atmo-hero-glow', spec.heroGlow);
+      rootStyle.setProperty('--atmo-nav-bg', spec.navBg);
+      rootStyle.setProperty('--atmo-nav-border', spec.navBorder);
+      rootStyle.setProperty('--atmo-accent', spec.accent);
+      if (prevTheme && prevTheme !== spec.theme) {
+        void document.body.offsetHeight;
+        document.body.classList.remove('is-theme-switching');
+      }
+      const meta = $('themeColorMeta');
+      if (meta) meta.setAttribute('content', spec.themeColor);
+
+      const iconEl = $('heroWeatherIcon');
+      if (iconEl) {
+        const glyph = getHeroWeatherGlyph(spec.sceneType);
+        iconEl.className = `hero-weather-icon ${glyph.tone}`;
+        iconEl.innerHTML = glyph.svg;
+      }
+
+      if ($('heroWeatherCanvas')) {
+        Scene.mount($('heroWeatherCanvas'), enrichedWeather, spec.theme === 'dark' ? 'atmospheric-dark' : 'atmospheric-light');
+      }
     }
+    updateThemeToggleButtonUI();
   }
 
   function renderRainAnomalyAndForecast() {
@@ -751,20 +911,32 @@
 
     if (strip) {
       if (daily.length === 0) {
-        strip.innerHTML = `<div style="grid-column:1/-1; font-size:0.78rem; color:var(--ink-muted); padding:0.4rem 0;">상단 [실시간 날씨] 또는 [갑작스런 비 예보 (이상)] 시뮬레이션에서 5일 예보 변동을 확인할 수 있습니다.</div>`;
+        strip.innerHTML = `<div style="font-size:0.78rem; color:var(--ink-muted); padding:0.4rem 0;">상단 [실시간 날씨] 또는 [갑작스런 비 예보 (이상)] 시뮬레이션에서 5일 예보 변동을 확인할 수 있습니다.</div>`;
       } else {
-        strip.innerHTML = daily
-          .slice(0, 5)
+        const slice = daily.slice(0, 5);
+        const globalMin = Math.min(...slice.map((d) => Number(d.minTemp ?? 0)));
+        const globalMax = Math.max(...slice.map((d) => Number(d.maxTemp ?? 20)));
+        const span = Math.max(4, globalMax - globalMin);
+        strip.innerHTML = slice
           .map((d) => {
             const wInfo = Engine.getWeatherInfo(d.weatherCode);
             const hasAnom = !!d.anomaly;
+            const dMin = Math.round(d.minTemp);
+            const dMax = Math.round(d.maxTemp);
+            const leftPct = Math.max(0, Math.min(92, ((dMin - globalMin) / span) * 100));
+            const widthPct = Math.max(12, Math.min(100 - leftPct, ((dMax - dMin) / span) * 100));
+            const prob = Math.round(d.precipProb || 0);
             return `
               <div class="fcst-day ${hasAnom ? 'has-anomaly' : ''}" title="${hasAnom ? `이전 ${d.anomaly.prevProb}% → 현재 ${d.anomaly.nowProb}%` : wInfo.label}">
-                <div class="fcst-label">${escapeHtml(d.dayLabel)}</div>
-                <div style="font-size:0.72rem; color:var(--ink-muted);">${wInfo.label}</div>
-                <div class="fcst-prob">${Math.round(d.precipProb || 0)}%</div>
-                <div class="fcst-temps">${Math.round(d.minTemp)}°/${Math.round(d.maxTemp)}°</div>
-                ${hasAnom ? '<span class="fcst-anomaly-pill">이상</span>' : ''}
+                <span class="fcst-label">${escapeHtml(d.dayLabel)}</span>
+                <span class="fcst-cond">${wInfo.label}</span>
+                <span class="fcst-prob">${prob > 0 ? `${prob}%` : '—'}</span>
+                <div class="fcst-range-wrap">
+                  <span class="fcst-min">${dMin}°</span>
+                  <div class="fcst-bar-track"><div class="fcst-bar-fill" style="left:${leftPct.toFixed(1)}%; width:${widthPct.toFixed(1)}%;"></div></div>
+                  <span class="fcst-max">${dMax}°</span>
+                  ${hasAnom ? '<span class="fcst-anomaly-pill">이상</span>' : ''}
+                </div>
               </div>
             `;
           })
@@ -3581,6 +3753,20 @@
       });
       renderWidgetInto($('inlineWidgetPreview'), 'medium', widgetTheme);
       renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
+    });
+
+    // Surface Theme Toggle (Auto Weather-Adaptive Light/Dusk <-> Dimension Dark Glass)
+    $('themeModeToggleBtn')?.addEventListener('click', () => {
+      surfaceThemeMode = surfaceThemeMode === 'dark' ? 'auto' : 'dark';
+      try {
+        localStorage.setItem(SURFACE_THEME_KEY, surfaceThemeMode);
+      } catch (_) {}
+      renderScope();
+      showToast(
+        surfaceThemeMode === 'dark'
+          ? 'Dimension 다크 글래스 모드로 전환했습니다.'
+          : '실시간 날씨 연동 자동 대기 모드로 전환했습니다.'
+      );
     });
 
     // Cloud Sync Form
