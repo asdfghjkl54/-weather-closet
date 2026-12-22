@@ -91,35 +91,79 @@
     }
   }
 
-  // Privacy-safe one-shot location lookup (~1km neighborhood precision, NEVER tracks)
+  // Privacy-safe 3-stage one-shot location lookup (~1km neighborhood precision, NEVER tracks)
+  // Designed specifically for iOS Standalone PWA (Web.app):
+  //  - Must be called synchronously inside a user tap handler before any await/storage write
+  //  - Stage 1: Fast indoor Wi-Fi/Cell fix (enableHighAccuracy:false, 6s) — resolves in <0.5s indoors
+  //  - Stage 2: High-accuracy GPS retry on code 2/3 (10s)
+  //  - Stage 3: watchPosition fallback (clears on first fix, 7s) for WebKit getCurrentPosition bug
   function requestOneShotApproxLocation() {
-    return new Promise((resolve, reject) => {
-      if (!navigator.geolocation) {
-        reject({ code: 'unsupported', message: '이 브라우저에서는 GPS 위치 기능을 지원하지 않습니다.' });
-        return;
-      }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          // Round to 2 decimal places (~1.1km neighborhood precision) to protect exact address privacy
-          const lat = Math.round(pos.coords.latitude * 100) / 100;
-          const lon = Math.round(pos.coords.longitude * 100) / 100;
-          resolve({ lat, lon });
-        },
-        (err) => {
-          const detail = err?.message ? ` (${err.code}: ${err.message})` : '';
-          if (err && err.code === 1) {
-            reject({ code: 'denied', message: `위치 접근 권한이 차단되어 있습니다${detail}` });
-          } else if (err && err.code === 3) {
-            reject({ code: 'timeout', message: `실내 GPS 신호 확인 시간이 초과되었습니다${detail}` });
-          } else {
-            reject({ code: 'unavailable', message: `현재 위치 정보를 확인할 수 없습니다${detail}` });
-          }
-        },
-        // iOS standalone PWA requires enableHighAccuracy:true & maximumAge:0 to reliably prompt;
-        // result is still rounded to ~1km immediately above for privacy.
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-      );
+    if (!navigator.geolocation) {
+      return Promise.reject({ code: 'unsupported', rawCode: 0, message: '이 브라우저에서는 GPS 위치 기능을 지원하지 않습니다.' });
+    }
+
+    const roundCoords = (pos) => ({
+      lat: Math.round(pos.coords.latitude * 100) / 100,
+      lon: Math.round(pos.coords.longitude * 100) / 100
     });
+
+    const formatErr = (err) => {
+      const rawCode = err?.code ?? 0;
+      const rawMsg = err?.message ? ` (${rawCode}: ${err.message})` : ` (코드 ${rawCode})`;
+      if (rawCode === 1) {
+        return { code: 'denied', rawCode: 1, short: '코드 1: 권한 차단', message: `위치 접근 권한이 차단되어 있습니다${rawMsg}` };
+      }
+      if (rawCode === 3) {
+        return { code: 'timeout', rawCode: 3, short: '코드 3: 시간 초과', message: `실내 GPS 신호 확인 시간이 초과되었습니다${rawMsg}` };
+      }
+      return { code: 'unavailable', rawCode: rawCode || 2, short: `코드 ${rawCode || 2}: 위치 불가`, message: `현재 위치 정보를 확인할 수 없습니다${rawMsg}` };
+    };
+
+    const tryGetCurrent = (opts) =>
+      new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve(roundCoords(pos)),
+          (err) => reject(err),
+          opts
+        );
+      });
+
+    const tryWatchOnce = (timeoutMs = 7000) =>
+      new Promise((resolve, reject) => {
+        let done = false;
+        let wid = null;
+        const finish = (fn, val) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (wid !== null) {
+            try { navigator.geolocation.clearWatch(wid); } catch (_) {}
+          }
+          fn(val);
+        };
+        const timer = setTimeout(() => {
+          finish(reject, { code: 3, message: 'watchPosition timeout' });
+        }, timeoutMs);
+        wid = navigator.geolocation.watchPosition(
+          (pos) => finish(resolve, roundCoords(pos)),
+          (err) => finish(reject, err),
+          { enableHighAccuracy: false, maximumAge: 300000, timeout: timeoutMs }
+        );
+      });
+
+    // Stage 1 starts synchronously inside the click gesture!
+    return tryGetCurrent({ enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 })
+      .catch((err1) => {
+        if (err1 && err1.code === 1) throw formatErr(err1);
+        // Stage 2: High-accuracy GPS retry
+        return tryGetCurrent({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }).catch((err2) => {
+          if (err2 && err2.code === 1) throw formatErr(err2);
+          // Stage 3: watchPosition fallback (bypasses occasional iOS Web.app getCurrentPosition stall)
+          return tryWatchOnce(7000).catch((err3) => {
+            throw formatErr(err3 || err2 || err1);
+          });
+        });
+      });
   }
 
   function showGpsPermissionGuide(errObj) {
@@ -517,37 +561,55 @@
     $('linkedFileStatus').textContent = `연결된 파일(${linkedFileHandle.name})에 자동 저장됨 · ${new Date().toLocaleTimeString('ko-KR')}`;
   }
 
-  // Weather loading
-  async function loadLiveWeather(useGps = false) {
+  // Weather loading (supports prestarted synchronous GPS promise & native widget coord handoff)
+  async function loadLiveWeather(useGps = false, prestartedGpsPromise = null, directCoords = null) {
     const cityKey = $('citySelect').value || 'seoul';
-    wardrobe.settings = wardrobe.settings || {};
-    wardrobe.settings.defaultCity = cityKey;
-    saveWardrobe(false);
+    if (!useGps && !directCoords) {
+      wardrobe.settings = wardrobe.settings || {};
+      wardrobe.settings.defaultCity = cityKey;
+      saveWardrobe(false);
+    }
 
-    $('weatherStatusLine').textContent = '실시간 날씨와 미세먼지를 불러오는 중입니다...';
+    $('weatherStatusLine').textContent = useGps
+      ? '현재 위치(GPS)와 실시간 날씨를 확인하는 중입니다...'
+      : '실시간 날씨와 미세먼지를 불러오는 중입니다...';
+
+    const gpsBtn = $('gpsBtn');
+    if (useGps && gpsBtn) gpsBtn.disabled = true;
 
     try {
       let lat, lon, cityName;
-      if (useGps) {
+      if (directCoords && typeof directCoords.lat === 'number' && typeof directCoords.lon === 'number') {
+        lat = Math.round(directCoords.lat * 100) / 100;
+        lon = Math.round(directCoords.lon * 100) / 100;
+        if (directCoords.name) {
+          cityName = directCoords.name;
+        } else {
+          const kor = Providers && Providers.reverseGeocodeKorean ? await Providers.reverseGeocodeKorean(lat, lon) : null;
+          cityName = kor?.name || '현재 위치';
+        }
+      } else if (useGps) {
         try {
-          const approx = await requestOneShotApproxLocation();
+          const approx = await (prestartedGpsPromise || requestOneShotApproxLocation());
           lat = approx.lat;
           lon = approx.lon;
           const kor = Providers && Providers.reverseGeocodeKorean ? await Providers.reverseGeocodeKorean(lat, lon) : null;
           cityName = kor?.name || '내 주변 (~1km)';
+          showToast(`현재 위치(${cityName})로 날씨를 불러왔습니다.`);
         } catch (gpsErr) {
-          // Graceful privacy-safe IP approximate fallback (especially helpful for iOS Home Screen PWA!)
+          const errTag = gpsErr?.short || `코드 ${gpsErr?.rawCode ?? '?'}`;
+          // Graceful privacy-safe IP approximate fallback (especially helpful if iOS Web.app blocks GPS)
           if (Providers && Providers.fetchApproxLocationByIp) {
             try {
               const ipLoc = await Providers.fetchApproxLocationByIp();
               lat = ipLoc.lat;
               lon = ipLoc.lon;
               cityName = `${ipLoc.name} (근사)`;
-              showToast(`GPS 권한 제한으로 현재 접속 지역(${ipLoc.name}) 기준으로 조회했습니다.`);
+              showToast(`GPS 실패(${errTag}) → 접속 지역(${ipLoc.name})으로 조회했습니다.`);
             } catch (_) {
               openCityModal();
               showGpsPermissionGuide(gpsErr);
-              showToast('위치 확인에 실패해 지역 관리 창을 열었습니다.');
+              showToast(`GPS 실패(${errTag}) · 지역 관리 창을 열었습니다.`);
               return;
             }
           } else {
@@ -584,6 +646,8 @@
       currentWeather = { ...Engine.SCENARIOS.spring, city: `${fallbackCity} (샘플)`, lat: cCoords.lat, lon: cCoords.lon, isLive: false };
       $('weatherStatusLine').textContent = '네트워크 조회에 실패해 봄 일교차 샘플 날씨로 표시 중입니다.';
       renderAll();
+    } finally {
+      if (gpsBtn) gpsBtn.disabled = false;
     }
   }
 
@@ -2727,30 +2791,34 @@
       closeCityModal();
     });
 
-    $('saveGpsCityBtn')?.addEventListener('click', async () => {
+    $('saveGpsCityBtn')?.addEventListener('click', () => {
+      // Trigger geolocation synchronously inside tap handler before DOM/async work
+      const gpsPromise = requestOneShotApproxLocation();
       const btn = $('saveGpsCityBtn');
       const help = $('gpsPermissionHelp');
       if (help) help.hidden = true;
       btn.disabled = true;
       btn.textContent = 'GPS 확인 중...';
-      try {
-        const approx = await requestOneShotApproxLocation();
-        const customLabel = ($('gpsLabelInput')?.value || '').trim();
-        const kor = Providers && Providers.reverseGeocodeKorean ? await Providers.reverseGeocodeKorean(approx.lat, approx.lon) : null;
-        addCustomCity({
-          name: customLabel || kor?.name || '내 주변',
-          sub: kor?.sub || `1회성 근사 위치 (~1km · ${approx.lat.toFixed(2)}, ${approx.lon.toFixed(2)})`,
-          lat: approx.lat,
-          lon: approx.lon
+      gpsPromise
+        .then(async (approx) => {
+          const customLabel = ($('gpsLabelInput')?.value || '').trim();
+          const kor = Providers && Providers.reverseGeocodeKorean ? await Providers.reverseGeocodeKorean(approx.lat, approx.lon) : null;
+          addCustomCity({
+            name: customLabel || kor?.name || '내 주변',
+            sub: kor?.sub || `1회성 근사 위치 (~1km · ${approx.lat.toFixed(2)}, ${approx.lon.toFixed(2)})`,
+            lat: approx.lat,
+            lon: approx.lon
+          });
+          closeCityModal();
+        })
+        .catch((err) => {
+          showGpsPermissionGuide(err);
+          showToast(`GPS 실패(${err?.short || '제한'}) — 아래 안내 또는 [GPS 없이 현재 지역 저장]을 이용해 보세요.`);
+        })
+        .finally(() => {
+          btn.disabled = false;
+          btn.textContent = 'GPS로 현재 위치 저장';
         });
-        closeCityModal();
-      } catch (err) {
-        showGpsPermissionGuide(err);
-        showToast('iOS 홈 화면 앱 GPS 제한 — [GPS 없이 현재 지역 저장]을 눌러보세요.');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'GPS로 현재 위치 저장';
-      }
     });
 
     $('saveIpCityBtn')?.addEventListener('click', async () => {
@@ -2874,7 +2942,11 @@
     });
 
     $('refreshWeatherBtn').addEventListener('click', () => loadLiveWeather(false));
-    $('gpsBtn').addEventListener('click', () => loadLiveWeather(true));
+    $('gpsBtn').addEventListener('click', () => {
+      // Call geolocation synchronously on tap (critical for iOS standalone PWA user gesture)
+      const gpsPromise = requestOneShotApproxLocation();
+      loadLiveWeather(true, gpsPromise);
+    });
     $('scenarioSelect').addEventListener('change', (e) => applyScenario(e.target.value));
 
     // Mode group
@@ -4100,7 +4172,24 @@
   const autoConn = !appliedMagic && Cloud && Cloud.ensureAutoConnected ? Cloud.ensureAutoConnected() : { config: null, autoCreated: false };
   updateCloudFormUI();
   syncSettingsUI();
-  loadLiveWeather(false);
+
+  // Support native GPS coordinate handoff from iOS Scriptable widget or iOS Shortcuts (?lat=..&lon=..&loc=..)
+  const initialDirectCoords = (() => {
+    try {
+      const sp = new URLSearchParams(location.search);
+      const lat = Number(sp.get('lat'));
+      const lon = Number(sp.get('lon'));
+      if (sp.has('lat') && sp.has('lon') && Number.isFinite(lat) && Number.isFinite(lon)) {
+        const name = (sp.get('loc') || '').trim();
+        if (history && history.replaceState) {
+          history.replaceState(null, '', location.pathname + location.hash);
+        }
+        return { lat, lon, name };
+      }
+    } catch (_) {}
+    return null;
+  })();
+  loadLiveWeather(false, null, initialDirectCoords);
 
   if (appliedMagic) {
     showToast('클라우드 연결 설정을 자동 적용했습니다. 최신 옷장을 불러오는 중...');

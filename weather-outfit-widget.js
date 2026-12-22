@@ -1417,7 +1417,10 @@ async function buildWidget(weather, rec, comboIndex, sizeName, themeParam, wardr
   const visuals = await Promise.all(visibleItems.map((it) => resolveGarmentImage(it)));
 
   const w = new ListWidget();
-  w.url = PWA_APP_URL;
+  w.url =
+    typeof weather.lat === "number" && typeof weather.lon === "number"
+      ? `${PWA_APP_URL}?lat=${weather.lat}&lon=${weather.lon}&loc=${encodeURIComponent(weather.city || "")}`
+      : PWA_APP_URL;
   w.backgroundImage = drawWeatherBackground(weather, sizeName, themeParam);
   w.setPadding(12, 13, 12, 13);
   w.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
