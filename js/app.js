@@ -3802,10 +3802,10 @@
       renderWidgetInto($('iosWidgetPreview'), widgetSize, widgetTheme);
     });
 
-    // Hidden 5-tap gesture on app title ("몇도룩") to open Server-Side Admin Auth Modal
+    // Hidden 5-tap gesture on app title ("몇도룩") or Settings heading ("앱 설정 및 공유")
     let titleTapCount = 0;
     let titleTapResetTimer = null;
-    $('brandTitleTap')?.addEventListener('click', () => {
+    const handleSecretAdminTap = () => {
       titleTapCount++;
       clearTimeout(titleTapResetTimer);
       titleTapResetTimer = setTimeout(() => {
@@ -3815,7 +3815,9 @@
         titleTapCount = 0;
         openAdminAuthModal();
       }
-    });
+    };
+    $('brandTitleTap')?.addEventListener('click', handleSecretAdminTap);
+    $('settingsTitleTap')?.addEventListener('click', handleSecretAdminTap);
 
     $('closeAdminAuthModalBtn')?.addEventListener('click', closeAdminAuthModal);
     $('cancelAdminAuthBtn')?.addEventListener('click', closeAdminAuthModal);

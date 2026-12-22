@@ -107,10 +107,19 @@
 
   /* Spacing & Motion */
   --space: clamp(0.95rem, 2.4vw, 1.65rem);
+  --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --dur-fast: 140ms;
   --dur-base: 220ms;
   --ease-ui: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (display-mode: standalone) and (pointer: coarse) {
+  :root {
+    --safe-top: max(env(safe-area-inset-top, 0px), 50px);
+  }
 }
 
 /* ============================================================================
@@ -278,7 +287,7 @@ summary:focus-visible {
   flex-direction: column;
   max-width: 1160px;
   margin: 0 auto;
-  padding: clamp(0.85rem, 2vw, 1.35rem) clamp(0.9rem, 2.8vw, 1.65rem) calc(6.75rem + var(--safe-bottom));
+  padding: calc(clamp(0.85rem, 2vw, 1.35rem) + var(--safe-top)) calc(clamp(0.9rem, 2.8vw, 1.65rem) + var(--safe-right)) calc(6.75rem + var(--safe-bottom)) calc(clamp(0.9rem, 2.8vw, 1.65rem) + var(--safe-left));
   gap: 1.15rem;
   overflow-wrap: anywhere;
 }
@@ -980,15 +989,27 @@ body[data-theme="dark"] .floating-nav .view-tab:hover {
 }
 
 .outfit-reason {
-  padding: 0.72rem 0.95rem;
+  position: relative;
+  padding: 0.72rem 0.95rem 0.72rem 1.15rem;
   background: var(--glass-subtle);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--atmo-accent);
   border-radius: var(--radius-ui);
   font-size: 0.85rem;
   color: var(--ink-secondary);
   margin-bottom: 1rem;
   line-height: 1.48;
+  overflow: hidden;
+}
+
+.outfit-reason::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--atmo-accent);
 }
 
 /* ============================================================================

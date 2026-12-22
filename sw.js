@@ -1,16 +1,16 @@
-const CACHE_NAME = 'weather-closet-v30';
+const CACHE_NAME = 'weather-closet-v31';
 const ASSETS = [
   './',
   './index.html',
-  './css/font.css?v=30',
-  './css/styles.css?v=30',
-  './js/outfit-engine.js?v=30',
-  './js/astronomy.js?v=30',
-  './js/weather-providers.js?v=30',
-  './js/weather-scene.js?v=30',
-  './js/garment-illustrations.js?v=30',
-  './js/cloud-sync.js?v=30',
-  './js/app.js?v=30',
+  './css/font.css?v=31',
+  './css/styles.css?v=31',
+  './js/outfit-engine.js?v=31',
+  './js/astronomy.js?v=31',
+  './js/weather-providers.js?v=31',
+  './js/weather-scene.js?v=31',
+  './js/garment-illustrations.js?v=31',
+  './js/cloud-sync.js?v=31',
+  './js/app.js?v=31',
   './manifest.json',
   './icon.svg'
 ];
